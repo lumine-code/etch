@@ -89,6 +89,61 @@ describe("patch (oldVirtualNode, newVirtualNode)", () => {
   });
 
   describe("keyed children", function () {
+    it("keeps 0, false and the empty string distinct in the middle-key lookup", () => {
+      const previous = dom("div", null, keyedSpans("a", 0, false, "", "b"));
+      const element = render(previous);
+      const [a, zero, bool, empty] = element.children;
+      // Neither end matches, so all three interior children go through the map.
+      patch(previous, dom("div", null, keyedSpans(0, false, "", "a", "c")));
+      assert.strictEqual(element.children[0], zero);
+      assert.strictEqual(element.children[1], bool);
+      assert.strictEqual(element.children[2], empty);
+      assert.strictEqual(element.children[3], a);
+    });
+
+    it("does not reuse a consumed child for a second false key", () => {
+      assertValidPatch(
+        dom("div", null, keyedSpans("a", false, "b")),
+        dom("div", null, keyedSpans(false, false, "c")),
+      );
+    });
+
+    for (const [focused, order] of [
+      ["a", "bca"], // first to last
+      ["c", "cab"], // last to first
+      ["b", "bad"], // interior lookup
+    ]) {
+      it(`keeps focus and selection inside a moved row (abc → ${order})`, () => {
+        const rows = (keys) =>
+          dom(
+            "div",
+            null,
+            Array.from(keys, (key) => dom("div", { key }, dom("input"))),
+          );
+        const previous = rows("abc");
+        const element = render(previous);
+        document.body.appendChild(element);
+        try {
+          const input = element.children["abc".indexOf(focused)].firstChild;
+          input.value = "editing";
+          input.focus();
+          input.setSelectionRange(1, 5, "backward");
+          const events = [];
+          for (const type of ["focus", "blur"])
+            input.addEventListener(type, () => events.push(type));
+          patch(previous, rows(order));
+          assert.strictEqual(element.children[order.indexOf(focused)].firstChild, input);
+          assert.strictEqual(document.activeElement, input);
+          assert.strictEqual(input.selectionStart, 1);
+          assert.strictEqual(input.selectionEnd, 5);
+          assert.strictEqual(input.selectionDirection, "backward");
+          assert.deepStrictEqual(events, []);
+        } finally {
+          element.remove();
+        }
+      });
+    }
+
     it("can add and remove children at the end", function () {
       assertValidPatch(
         dom("div", null, keyedSpans("a", "b")),
