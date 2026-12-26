@@ -37,16 +37,7 @@ module.exports = [
     },
   },
   {
-    // This library renders DOM, so its suite runs in a browser-like
-    // environment and reaches for document, rAF and the element constructors.
-    files: ["spec/**", "test/**", "scripts/**", "benchmark/**"],
-    languageOptions: {
-      globals: {
-        ...globals.jasmine,
-        ...globals.mocha,
-        ...globals.browser,
-      },
-    },
+    files: ["test/**"],
     rules: {
       "n/no-unpublished-require": "off",
       "n/no-extraneous-require": "off",
