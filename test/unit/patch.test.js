@@ -86,6 +86,58 @@ describe("patch (oldVirtualNode, newVirtualNode)", () => {
       assert.equal(element.getAttribute("b"), "3");
       assert.equal(element.getAttribute("c"), "4");
     });
+
+    for (const tag of ["div", "svg"]) {
+      it("removes a dropped attributes map from a reused " + tag, () => {
+        const before = dom(tag, { attributes: { "aria-hidden": "true", "data-busy": "yes" } });
+        const node = render(before);
+        node.setAttribute("data-other", "keep");
+        const after = dom(tag, null);
+        patch(before, after);
+        assert.strictEqual(after.domNode, node);
+        assert.ok(!node.hasAttribute("aria-hidden"));
+        assert.ok(!node.hasAttribute("data-busy"));
+        assert.strictEqual(node.getAttribute("data-other"), "keep");
+      });
+    }
+
+    it("removes ordinary dataset keys even when they share names with special props", () => {
+      const before = dom("div", {
+        dataset: { ref: "item", on: "active", style: "v", handler: "name" },
+      });
+      const node = render(before);
+      assert.strictEqual(node.dataset.on, "active");
+      node.dataset.other = "keep";
+      patch(before, dom("div", { title: "new" }));
+      assert.deepStrictEqual({ ...node.dataset }, { other: "keep" });
+    });
+
+    it("drops former attribute and dataset keys shadowed by Object.prototype", () => {
+      const before = dom("div", {
+        attributes: { constructor: "item", toString: "text" },
+        dataset: { constructor: "kind", toString: "label" },
+      });
+      const node = render(before);
+      assert.strictEqual(node.getAttribute("constructor"), "item");
+      assert.strictEqual(node.getAttribute("data-to-string"), "label");
+      patch(before, dom("div", { attributes: {}, dataset: {} }));
+      for (const key of ["constructor", "tostring", "data-constructor", "data-to-string"])
+        assert.strictEqual(node.getAttribute(key), null, key);
+    });
+
+    it("keeps unchanged enumerable attributes inherited by a replacement map", () => {
+      const before = dom("div", { attributes: { title: "help" }, dataset: { name: "item" } });
+      const node = render(before);
+      patch(
+        before,
+        dom("div", {
+          attributes: Object.create({ title: "help" }),
+          dataset: Object.create({ name: "item" }),
+        }),
+      );
+      assert.strictEqual(node.getAttribute("title"), "help");
+      assert.strictEqual(node.dataset.name, "item");
+    });
   });
 
   describe("keyed children", function () {
