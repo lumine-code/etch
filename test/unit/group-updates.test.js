@@ -374,3 +374,28 @@ test("a group started by a parent consumes pending child writes and propagates r
   await Promise.all([outer, failed, healthy]);
   assert.deepEqual(events, ["render 0", "render 1", "render 2"]);
 });
+
+test("a large group allocates promises only for individually observed members", async (t) => {
+  const { rows, host } = setup(t, 500);
+  const factory = t.mock.method(Promise, "withResolvers");
+  const work = etch.updateAll(rows);
+  assert.ok(etch.updateAll(rows.toReversed()) === work, "reused the whole pending group");
+  assert.equal(factory.mock.callCount(), 1);
+  const first = etch.update(rows[0]);
+  assert.ok(first === etch.update(rows[0]), "same member promise");
+  const other = etch.update(rows[1]);
+  assert.equal(factory.mock.callCount(), 3);
+  host.flush();
+  await Promise.all([work, first, other]);
+});
+
+test("an overlapping group observes only the members it requested", async (t) => {
+  const { rows, host } = setup(t);
+  rows[0].readAfterUpdate = () => {
+    throw new Error("unrelated failure");
+  };
+  const failed = assert.rejects(etch.updateAll(rows.slice(0, 2)), /unrelated failure/);
+  const success = etch.updateAll(rows.slice(1));
+  host.flush();
+  await Promise.all([failed, success]);
+});
