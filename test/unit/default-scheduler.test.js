@@ -47,6 +47,29 @@ describe("DefaultScheduler", () => {
   });
 
   describe(".prototype.readDocument", () => {
+    it("keeps a reader's next measurements behind its newly queued writes", async (t) => {
+      const events = [],
+        frames = [];
+      t.mock.method(window, "requestAnimationFrame", (fn) => frames.push(fn));
+      let next;
+      scheduler.readDocument(() => {
+        events.push("first read");
+        scheduler.readDocument(() => events.push("next read"));
+        scheduler.updateDocument(() => events.push("next write"));
+        next = scheduler.getNextUpdatePromise();
+      });
+      scheduler.readDocument(() => events.push("second read"));
+      const current = scheduler.getNextUpdatePromise();
+      frames.shift()();
+      await current;
+      assert.deepStrictEqual(events, ["first read", "second read"]);
+      assert.strictEqual(frames.length, 1);
+      frames.shift()();
+      await next;
+      assert.deepStrictEqual(events, ["first read", "second read", "next write", "next read"]);
+      assert.strictEqual(frames.length, 0);
+    });
+
     describe("when document updates are pending", () => {
       it("defers all requested reads until all requested updates are completed", async () => {
         let events = [];

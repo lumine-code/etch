@@ -576,6 +576,32 @@ test("a move callback inside raw markup can select the next row and remove itsel
   assert.deepEqual([selection.anchorOffset, selection.focusOffset], [4, 1]);
 });
 
+test("a move beyond the subtree inspection limit can select a later row", (t) => {
+  const selection = window.getSelection();
+  selection.removeAllRanges();
+  t.after(() => selection.removeAllRanges());
+  const first = $(
+    "div",
+    { key: 1 },
+    Array.from({ length: 64 }, () => $("i")),
+  );
+  const second = $("div", { key: 2 }),
+    third = $("div", { key: 3 });
+  const build = (children, label) =>
+    $("main", null, $("section", null, children), $("pre", null, label));
+  const before = build([first, second, third], "line");
+  const root = mount(t, before);
+  const list = root.firstChild,
+    text = root.lastChild.firstChild;
+  list.moveBefore = (node, anchor) => {
+    list.insertBefore(node, anchor);
+    selection.setBaseAndExtent(text, 4, text, 0);
+  };
+  patch(before, build([second, third, first], "new line"));
+  assert.equal(selection.toString(), "line");
+  assert.deepEqual([selection.anchorOffset, selection.focusOffset], [8, 4]);
+});
+
 test("one-row slides update retained content and keep the correct anchors on reversal", (t) => {
   const build = (start, version) =>
     $(

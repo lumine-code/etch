@@ -45,6 +45,30 @@ function setup(t) {
   return { host, view, writes, reads, events };
 }
 
+test("a host that throws after accepting a read cannot steal the retry", async (t) => {
+  const { host, view, writes, reads, events } = setup(t);
+  const failure = new Error("failed to schedule read");
+  const schedule = host.readDocument;
+  host.readDocument = (callback) => {
+    schedule(callback);
+    throw failure;
+  };
+  const failed = assert.rejects(etch.update(view), failure);
+  writes.shift()();
+  await failed;
+  host.readDocument = schedule;
+  view.text = "b";
+  const retry = etch.update(view);
+  writes.shift()();
+  assert.equal(reads.length, 2);
+  reads[0]();
+  assert.deepEqual(events, ["write a", "write b"]);
+  reads[1]();
+  host.settle();
+  await retry;
+  assert.deepEqual(events, ["write a", "write b", "read b"]);
+});
+
 test("a host replaying a sync read cannot repeat it or steal the next hook", (t) => {
   const { view, reads, events } = setup(t);
   etch.updateSync(view);

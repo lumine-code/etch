@@ -1,22 +1,18 @@
 {
   "name": "@lumine-code/etch",
+  "author": "lumine-code",
   "version": "1.0.0",
   "description": "Perform virtual DOM updates based on changes to a data model.",
-  "author": "lumine-code",
   "keywords": [
     "virtual-dom",
     "dom",
-    "view",
     "element",
     "custom-elements",
     "dom-diff",
     "lumine",
     "electron"
   ],
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/lumine-code/etch.git"
-  },
+  "repository": "https://github.com/lumine-code/etch",
   "bugs": {
     "url": "https://github.com/lumine-code/etch/issues"
   },

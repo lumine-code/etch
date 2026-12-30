@@ -15,6 +15,7 @@ exports.cases = (library) => [
   "failed write",
   "failed read",
   "failed initialization",
+  "retained buttons",
   "remount",
   ...(require(library).updateAll ? ["queued group"] : []),
   ...(require(library).batch ? ["queued batch"] : []),
@@ -116,6 +117,28 @@ async function failedFrame(name) {
   for (const view of views) etch.destroySync(view);
 }
 
+function retainedButtons() {
+  function click() {
+    this.clicks++;
+  }
+  for (let i = 0; i < count; i++) {
+    const view = {
+      visible: true,
+      clicks: 0,
+      render() {
+        return etch.dom("main", null, this.visible ? etch.dom("button", { onClick: click }) : null);
+      },
+      update() {},
+    };
+    etch.initialize(view);
+    track(view);
+    cache.push([view.element.firstChild]);
+    view.visible = false;
+    etch.updateSync(view);
+    etch.destroySync(view);
+  }
+}
+
 function failedInitialization() {
   function trackNode(node) {
     if (node) nodes.push(new WeakRef(node));
@@ -150,6 +173,7 @@ exports.prepare = async (library, name) => {
   queue = scheduler();
   etch.setScheduler(queue);
   if (name === "cached revisions") prepareHistory();
+  else if (name === "retained buttons") retainedButtons();
   else if (name === "failed initialization") failedInitialization();
   else if (name === "failed read" || name === "failed write") await failedFrame(name);
   else {

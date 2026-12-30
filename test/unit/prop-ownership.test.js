@@ -5,6 +5,90 @@ const etch = require("../../lib");
 const patch = require("../../lib/patch");
 const $ = etch.dom;
 
+test("new native descendants are created in the document that owns the moved view", (t) => {
+  const frame = document.createElement("iframe");
+  document.body.appendChild(frame);
+  const doc = frame.contentDocument;
+  const received = [];
+  let show = false;
+  const view = {
+    render: () =>
+      $(
+        "div",
+        null,
+        show
+          ? $(
+              "button",
+              {
+                ref: (node) => {
+                  if (node) received.push(node.ownerDocument);
+                },
+              },
+              "ready",
+            )
+          : null,
+      ),
+    update() {},
+  };
+  etch.initialize(view);
+  doc.body.appendChild(view.element);
+  t.after(() => {
+    etch.destroySync(view);
+    frame.remove();
+  });
+  show = true;
+  etch.updateSync(view);
+  assert.ok(
+    received.length === 1 && received[0] === doc,
+    "ref observed the correct document before insertion",
+  );
+  assert.ok(
+    view.element.firstChild instanceof frame.contentWindow.HTMLButtonElement,
+    "button belongs to the new window",
+  );
+});
+
+test("checkboxes restore controlled state after a click without redundant writes", (t) => {
+  const view = {
+    render: () => $("input", { type: "checkbox", checked: false, indeterminate: true }),
+    update() {},
+  };
+  etch.initialize(view);
+  t.after(() => etch.destroySync(view));
+  const input = view.element;
+  input.click();
+  assert.equal(input.checked, true);
+  assert.equal(input.indeterminate, false);
+  etch.updateSync(view);
+  assert.equal(input.checked, false);
+  assert.equal(input.indeterminate, true);
+  for (const name of ["checked", "indeterminate"]) {
+    const { get } = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), name);
+    Object.defineProperty(input, name, {
+      get,
+      set() {
+        assert.fail("redundant " + name + " assignment");
+      },
+    });
+  }
+  etch.updateSync(view);
+});
+
+test("named refs are plain own properties even for inherited names", (t) => {
+  let name = "__proto__";
+  const view = { render: () => $("button", { ref: name }), update() {} };
+  etch.initialize(view);
+  t.after(() => etch.destroySync(view));
+  for (name of ["__proto__", "constructor", "__proto__", "toString"]) {
+    etch.updateSync(view);
+    assert.ok(Object.getPrototypeOf(view.refs) === Object.prototype, "plain refs object");
+    assert.deepEqual(Object.keys(view.refs), [name]);
+    assert.ok(view.refs[name] === view.element, "assigned the actual button");
+  }
+  etch.destroySync(view);
+  assert.deepEqual(view.refs, {});
+});
+
 test("inline handlers do not leak across siblings or overwrite the shared source", () => {
   const calls = [];
   const on = Object.freeze({ click: () => calls.push("default") });

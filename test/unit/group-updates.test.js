@@ -317,6 +317,19 @@ for (const sync of [true, false]) {
   );
 }
 
+test("a synchronous group requested during render repeats the busy member after commit", (t) => {
+  const { rows, events } = setup(t, 2);
+  const [first, second] = rows;
+  first.onRender = () => {
+    first.onRender = null;
+    second.value = "fresh";
+    etch.updateAllSync([first, second]);
+  };
+  etch.updateSync(first);
+  assert.deepEqual(events, ["render 0", "render 1", "render 0"]);
+  assert.equal(second.element.textContent, "fresh");
+});
+
 test("all preparations precede writes and each read sees the complete DOM", async (t) => {
   const { rows, host, events, container } = setup(t);
   rows.forEach((row, i) => {

@@ -200,11 +200,13 @@ Etch edits existing text nodes so a selection can follow a label as a counter ch
 
 When a focused text input or textarea receives a new `value`, Etch preserves the caret or selection in an unchanged prefix or suffix. Changes overlapping the selected text keep the browser's native behavior.
 
+An input with an explicit `checked` or `indeterminate` property follows the rendered value on each patch, even after a user click. Omit these properties when the browser should manage them independently.
+
 #### Replacing a view
 
 Etch builds a fresh replacement before retiring the old tree. For a list change it prepares the incoming siblings together, including when a viewport moves by a block of rows. If construction fails, Etch disposes the temporary components and keeps the outgoing rows mounted. A focused input in those rows keeps its selection. Constructors can therefore run while the old components still exist. Outer refs are published after the old refs are released.
 
-This also works when a replacement includes cached virtual nodes. Etch prepares separate mount state for the branches still in use, so a failed constructor leaves their original elements, instances and listener bindings available for a retry. Earlier updates to retained siblings and side effects in application callbacks are not rolled back.
+This also works when a replacement includes cached virtual nodes. Etch prepares separate mount state for the branches still in use, so a failed constructor leaves their original elements, instances and listener bindings available for a retry. If a later sibling fails after an earlier update reached the DOM, Etch keeps the completed bindings for the next update. Application callbacks may already have run and their side effects remain.
 
 After a successful patch Etch releases the DOM, component and listener references in superseded descriptions, including when a new description takes over an existing row. Keep virtual descriptions in your cache and use the component's current refs to access live elements. Reentering the window creates a new mount. A row that stays in the window keeps the existing mount.
 
@@ -249,6 +251,8 @@ assert(!component.element.parentElement);
 There is also a synchronous variant, `etch.destroySync`, which removes the element and destroys child components immediately.
 
 If a child or ref callback throws during teardown, Etch still attempts the remaining cleanup and removes the retiring root unless `removeNode` is false. It reports a single failure directly or multiple failures as an `AggregateError`. A new mount created by a cleanup callback keeps its own element, tree and refs.
+
+Teardown detaches event handlers registered through Etch, including when `removeNode` is false. Handlers registered separately by the host remain its responsibility.
 
 ### Component composition
 
@@ -417,6 +421,8 @@ This can be useful for custom attributes that don't map to DOM node properties. 
 
 A style object can include CSS custom properties such as `{ "--row-height": "24px" }`. Dropping that object clears the properties it supplied and keeps unrelated inline styles installed by the host. A style string owns the whole inline declaration.
 
+Inside an `svg` element, native descendants inherit the SVG namespace. This includes names shared with HTML such as `a` and `title`. Use `foreignObject` to embed HTML. The `textContent` property updates visible text in both namespaces.
+
 ### Organizing component state
 
 To keep the API surface area minimal, Etch is deliberately focused only on updating the DOM, leaving management of component state to component authors.
@@ -478,6 +484,8 @@ class StatefulComponent {
 
 Etch exports a `setScheduler` method that allows you to override the scheduler it uses to coordinate DOM writes. When using Etch inside a larger application, it may be important to coordinate Etch's DOM interactions with other libraries to avoid synchronous reflows.
 
+The default scheduler finishes pending writes before starting reads. Writes and reads requested from a read callback run in the next frame, with writes first.
+
 For example, when using Etch in Lumine, you should set the scheduler as follows:
 
 ```js
@@ -516,5 +524,7 @@ Timings cover a synchronous update or a manually drained scheduler through a lay
 Pass `--retention` with a separate output directory to run the memory checks. The renderer holds ten revisions of a keyed list or deliberately keeps scheduler callbacks alive after teardown. The driver requests garbage collection in a separate renderer task before and after replaying the queue. Each case tracks 120 components and their original elements with weak references. `liveViews` and `liveNodes` count surviving targets. `cachedHandles` counts old row descriptions that still point to a DOM node. These are object counts, independent of the timing samples. Pending promises still follow the host's frame boundary.
 
 The failed initialization case keeps the virtual trees in a cache after a child constructor throws. The failed write and read cases attach the offending view to the error and keep the host callbacks after the caller has handled the rejection.
+
+The retained buttons case keeps removed DOM buttons alive while dropping their former owners. A handler left on a button can keep its view and the view's root alive.
 
 Got ideas to make this package better, found a bug, or want to help add new features? Just drop your thoughts on GitHub. Any feedback is welcome!
