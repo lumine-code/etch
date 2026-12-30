@@ -2,6 +2,8 @@
 
 const assert = require("node:assert/strict");
 const count = 120;
+const block = 24;
+const groupSize = 1000;
 const samples = 40;
 let etch, dom, root, rows, view, scenario, writerCount, selectionReads, originalSelection;
 let selected, first, clicked;
@@ -48,6 +50,7 @@ exports.cases = (library) => {
     "reorder",
     "slide",
     "cached slide",
+    "block slide",
     "switch",
     "counter",
     "listener",
@@ -55,7 +58,12 @@ exports.cases = (library) => {
     "attributes",
     "stream",
     ...(lib.updateAll
-      ? ["prefix grouped", "prefix grouped scheduled", "prefix selected grouped scheduled"]
+      ? [
+          "prefix grouped",
+          "prefix grouped scheduled",
+          "prefix selected grouped scheduled",
+          "stable grouped scheduled",
+        ]
       : []),
   ];
 };
@@ -132,13 +140,15 @@ exports.prepare = async (library, name) => {
   etch.setScheduler(scheduler());
   root = document.createElement("main");
   document.body.appendChild(root);
-  if (name.startsWith("prefix")) {
-    rows = Array.from({ length: count }, (_, i) => {
+  if (name.startsWith("prefix") || name.startsWith("stable")) {
+    const stable = name.startsWith("stable");
+    rows = Array.from({ length: stable ? groupSize : count }, (_, i) => {
+      const cached = stable ? renderRow(i, 0) : null;
       const row = {
         phase: 0,
         update() {},
         render() {
-          return renderRow(i, this.phase);
+          return cached ?? renderRow(i, this.phase);
         },
       };
       etch.initialize(row);
@@ -149,13 +159,15 @@ exports.prepare = async (library, name) => {
     view = {
       phase: 0,
       cache:
-        name === "cached slide" ? Array.from({ length: 2001 }, (_, id) => renderRow(id, 0)) : null,
+        name === "cached slide" || name === "block slide"
+          ? Array.from({ length: 2000 + block }, (_, id) => renderRow(id, 0))
+          : null,
       text: "streamed output\n".repeat(1500),
       update() {},
       render() {
         if (name === "stream") return dom("pre", null, this.text);
         if (this.cache) {
-          const first = this.phase % 2;
+          const first = (this.phase % 2) * (name === "block slide" ? block : 1);
           return dom("article", null, this.cache.slice(first, first + 2000));
         }
         return dom(
@@ -177,7 +189,7 @@ exports.prepare = async (library, name) => {
     selected = rows[5].element.firstChild;
     selection.setBaseAndExtent(selected, 4, selected, 0);
   } else if (name === "switch" || name === "stream" || name.endsWith("slide")) {
-    selected = (name === "stream" ? view.element : view.element.children[5]).firstChild;
+    selected = (name === "stream" ? view.element : view.element.children[50]).firstChild;
     selection.setBaseAndExtent(selected, 4, selected, 1);
   }
   originalSelection = document.getSelection;
@@ -197,11 +209,18 @@ exports.run = async () => {
     const start = performance.now();
     await apply(phase);
     times.push(performance.now() - start);
-    if (rows) assert.equal(root.firstChild.textContent, phase % 2 ? "new row 0" : "row 0");
+    if (rows)
+      assert.equal(
+        root.firstChild.textContent,
+        scenario.startsWith("prefix") && phase % 2 ? "new row 0" : "row 0",
+      );
     if (scenario === "reorder")
       assert.equal(view.element.firstChild.firstChild.textContent, "row 0 " + (phase % 2));
     if (scenario.endsWith("slide"))
-      assert.equal(view.element.firstChild.textContent, "row " + (phase % 2));
+      assert.equal(
+        view.element.firstChild.textContent,
+        "row " + (phase % 2) * (scenario === "block slide" ? block : 1),
+      );
     if (selected) {
       const selection = window.getSelection();
       assert.ok(
@@ -229,7 +248,7 @@ exports.verify = async () => {
   const checks = {};
   document.getSelection = originalSelection;
   assert.ok(root.firstChild === first, "root retained");
-  if (rows) assert.equal(root.lastChild.textContent, "row " + (count - 1));
+  if (rows) assert.equal(root.lastChild.textContent, "row " + (rows.length - 1));
   else if (scenario === "listener" || scenario === "shared listener") {
     view.element.lastChild.click();
     assert.deepEqual(clicked, [count - 1, 6 + samples]);

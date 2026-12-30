@@ -174,13 +174,17 @@ await etch.updateAll(visibleRows);
 
 Etch schedules one write for the new requests. It first calls each member's `render()`, then applies the prepared trees. This lets several rows share a check for an empty document selection. Each view still owns its element, references and hooks. A write hook, ref callback or component update can change the selection, so Etch checks again after such callbacks.
 
+An exact repeat before rendering starts shares the pending group promise, even if the order changes. A caller waiting for one member or a subset gets an independent result. For example, a failed read in another row rejects the original group while a successful row's own promise resolves.
+
 Use individual updates when a render depends on a previous member's DOM changes. For a parent that already updates its children, updating the parent alone is usually enough. Calling `updateAll` leaves previously queued requests in their original positions and waits for them too. A failed member rejects the group promise while healthy peers continue. A component destroyed or remounted before its turn skips the obsolete work.
 
 `etch.updateAllSync(components[, replaceNode])` performs the two passes immediately and keeps separately scheduled updates intact. It reports synchronous failures after processing the group, with an `AggregateError` for multiple failures. Both methods accept `false` as the second argument to protect the root, just like individual updates.
 
 #### Replacing a view
 
-For a fresh replacement of a root or a single unmatched child, Etch builds the replacement before retiring the old tree. If construction fails, the old element stays mounted and a focused input keeps its selection. The new constructor can therefore run while the old component still exists. Outer refs are published after the old refs are released. Reusing an already mounted virtual node requires the previous teardown order because the node holds the old instance's state. A multi-child diff and side effects in application callbacks are not rolled back.
+Etch builds a fresh replacement before retiring the old tree. For a list change it prepares the incoming siblings together, including when a viewport moves by a block of rows. If construction fails, Etch disposes the temporary components and keeps the outgoing rows mounted. A focused input in those rows keeps its selection. Constructors can therefore run while the old components still exist. Outer refs are published after the old refs are released.
+
+This protection covers construction of fresh virtual nodes. If an incoming subtree contains an already mounted virtual node, Etch keeps the previous teardown order because that node holds the old instance's state. Earlier updates to retained siblings and side effects in application callbacks are not rolled back.
 
 ##### Update hooks
 
@@ -221,6 +225,8 @@ assert(!component.element.parentElement);
 ```
 
 There is also a synchronous variant, `etch.destroySync`, which removes the element and destroys child components immediately.
+
+If a child or ref callback throws during teardown, Etch still attempts the remaining cleanup and removes the retiring root unless `removeNode` is false. It reports a single failure directly or multiple failures as an `AggregateError`. A new mount created by a cleanup callback keeps its own element, tree and refs.
 
 ### Component composition
 
@@ -471,6 +477,8 @@ Remove-Item Env:CI -ErrorAction SilentlyContinue
 
 The benchmark runs a local fixture in an isolated hidden window and writes `results.json` in the output directory. Supply `--baseline <lib-directory>` to alternate two builds in baseline, candidate, candidate, baseline order. Use `--library <lib-directory>` to select an installed candidate. Both directories must contain trusted Etch code.
 
-The cases use 120 rows, a cached window of 2000 rows or a streaming text sample. Timings cover a synchronous update or a manually drained scheduler through a layout read. The report includes median, p95 and worst times in milliseconds, total layout and style recalculation counts, and selection checks. The attribute mutation count comes from a separate update. Compare `prefix scheduled` with `prefix grouped scheduled` for the same workload. These measurements exclude compositor presentation and real input latency.
+Most cases use 120 rows. The cached list cases move a 2000-row window by one row or by 24 rows. The stable group case schedules 1000 independent views whose render methods return cached trees, isolating scheduling costs. The streaming case appends text to a long report.
+
+Timings cover a synchronous update or a manually drained scheduler through a layout read. The report includes median, p95 and worst times in milliseconds, total layout and style recalculation counts, and selection checks. The attribute mutation count comes from a separate update. Compare `prefix scheduled` with `prefix grouped scheduled` for the same workload. These measurements exclude compositor presentation and real input latency.
 
 Got ideas to make this package better, found a bug, or want to help add new features? Just drop your thoughts on GitHub. Any feedback is welcome!
