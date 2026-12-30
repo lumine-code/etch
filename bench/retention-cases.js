@@ -14,6 +14,7 @@ exports.cases = (library) => [
   "completed callbacks",
   "remount",
   ...(require(library).updateAll ? ["queued group"] : []),
+  ...(require(library).batch ? ["queued batch"] : []),
 ];
 
 // A paused host may keep its callbacks even after a frame finishes.
@@ -108,6 +109,7 @@ exports.prepare = async (library, name) => {
   else {
     const components = Array.from({ length: count }, createView);
     if (name === "queued group") etch.updateAll(components);
+    else if (name === "queued batch") etch.batch(() => components.forEach((c) => etch.update(c)));
     else if (name === "sync read") components.forEach((c) => etch.updateSync(c));
     else if (name === "queued destruction") components.forEach((c) => etch.destroy(c));
     else components.forEach((c) => etch.update(c));

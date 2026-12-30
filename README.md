@@ -172,7 +172,7 @@ for (const row of visibleRows) row.status = statuses.get(row.id);
 await etch.updateAll(visibleRows);
 ```
 
-Etch schedules one write for the new requests. It first calls each member's `render()`, then applies the prepared trees. This lets several rows share a check for an empty document selection. Each view still owns its element, references and hooks. A write hook, ref callback or component update can change the selection, so Etch checks again after such callbacks.
+Etch schedules one write for the new requests. It first calls each member's `render()`, then applies the prepared trees. Several rows can share a check of the document selection. Each view still owns its element, references and hooks. A write hook, ref callback or component update can change the selection, so Etch checks again after such callbacks.
 
 An exact repeat before rendering starts shares the pending group promise, even if the order changes. A caller waiting for one member or a subset gets an independent result. For example, a failed read in another row rejects the original group while a successful row's own promise resolves.
 
@@ -180,9 +180,23 @@ Use individual updates when a render depends on a previous member's DOM changes.
 
 `etch.updateAllSync(components[, replaceNode])` performs the two passes immediately and keeps separately scheduled updates intact. It reports synchronous failures after processing the group, with an `AggregateError` for multiple failures. Both methods accept `false` as the second argument to protect the root, just like individual updates.
 
+#### Batching existing update methods
+
+When each row already updates its own model and calls `etch.update(this)`, wrap those calls in `etch.batch(callback)`. This uses the same two passes as `updateAll` and keeps each call's promise and root replacement option.
+
+```js
+await etch.batch(() => Promise.all(visibleRows.map((row) => row.update(statuses.get(row.id)))));
+```
+
+The callback runs immediately and its return value is the result of `batch`. Return the promises you need to wait for. Nested batches share the same scope. Only synchronous calls before the first `await` in the callback join that scope. A thrown exception leaves earlier requests scheduled.
+
+Use this for independent views using the same Etch instance. The first new request reserves a scheduler write for the batch. Keep unrelated scheduler writes outside the callback, since later members can otherwise run ahead of those writes. Explicit synchronous updates still run immediately.
+
 #### Updating text
 
 Etch edits existing text nodes so a selection can follow a label as a counter changes width. When two values around a label change together, Etch looks for a unique sample in the middle of the changed text and edits the two sides separately. A short or repeated sample can be ambiguous. For a label that must always stay selectable, keep it in its own text node.
+
+When a focused text input or textarea receives a new `value`, Etch preserves the caret or selection in an unchanged prefix or suffix. Changes overlapping the selected text keep the browser's native behavior.
 
 #### Replacing a view
 
@@ -488,6 +502,8 @@ Remove-Item Env:CI -ErrorAction SilentlyContinue
 The benchmark runs a local fixture in an isolated hidden window and writes `results.json` in the output directory. Supply `--baseline <lib-directory>` to alternate two builds in baseline, candidate, candidate, baseline order. Use `--library <lib-directory>` to select an installed candidate. Both directories must contain trusted Etch code.
 
 Most cases use 120 rows. The cached list cases move a 2000-row window by one row or by 24 rows. The cache tour moves through 20 pages of 120 rows and counts cached references to detached elements after the return trip. This count measures retained references, not bytes of memory. The stable group case schedules 1000 independent views whose render methods return cached trees, isolating scheduling costs. The streaming case appends text to a long report.
+
+Compare `prefix scheduled` with `prefix batch scheduled` for the same individual requests inside a batch. The `field rotation` case moves a focused input between the ends of a 2000-row list. It checks focus and selection after every move and reports how many samples departed from the initial scroll offset in `scrollChanges`.
 
 Timings cover a synchronous update or a manually drained scheduler through a layout read. The report includes median, p95 and worst times in milliseconds, total layout and style recalculation counts, and selection checks. Attribute mutations and counter text writes are counted in a separate update. Compare `counter` with `counter selected` to see the cost of keeping a reversed selection over the units in one row. Compare `prefix scheduled` with `prefix grouped scheduled` for the same workload. These measurements exclude compositor presentation and real input latency.
 

@@ -48,7 +48,9 @@ exports.cases = (library) => {
   return [
     "prefix",
     "prefix scheduled",
+    ...(lib.batch ? ["prefix batch scheduled", "prefix selected batch scheduled"] : []),
     "reorder",
+    "field rotation",
     "slide",
     "cached slide",
     "block slide",
@@ -128,9 +130,12 @@ async function apply(phase) {
   if (rows) {
     for (const row of rows) row.phase = phase;
     if (scenario.endsWith("scheduled")) {
+      const request = () => Promise.all(rows.map((row) => etch.update(row)));
       const done = scenario.includes("grouped")
         ? etch.updateAll(rows)
-        : Promise.all(rows.map((row) => etch.update(row)));
+        : scenario.includes("batch")
+          ? etch.batch(request)
+          : request();
       etch.getScheduler().flush();
       await done;
     } else if (scenario.includes("grouped")) etch.updateAllSync(rows);
@@ -174,6 +179,11 @@ exports.prepare = async (library, name) => {
       update() {},
       render() {
         if (name === "stream") return dom("pre", null, this.text);
+        if (name === "field rotation") {
+          const items = this.cache.slice();
+          if (this.phase % 2) items.unshift(items.pop());
+          return dom("article", null, items);
+        }
         if (name === "cache tour") {
           const first = pageStart(this.phase);
           return dom("article", null, this.cache.slice(first, first + count));
@@ -191,7 +201,16 @@ exports.prepare = async (library, name) => {
         );
       },
     };
-    if (name === "cache tour" || name === "cached slide" || name === "block slide") {
+    if (name === "field rotation") {
+      root.style.overflowAnchor = "none";
+      view.cache = Array.from({ length: 2000 }, (_, key) =>
+        dom(
+          "section",
+          { key },
+          key === 1999 ? dom("input", { value: "edit this field" }) : String(key),
+        ),
+      );
+    } else if (name === "cache tour" || name === "cached slide" || name === "block slide") {
       const length = name === "cache tour" ? pageCount * count : 2000 + block;
       view.cache = Array.from({ length }, (_, id) => renderRow(id, 0));
     }
@@ -221,6 +240,16 @@ exports.prepare = async (library, name) => {
     return originalSelection.call(this);
   };
   for (let i = 1; i <= 6; i++) await apply(i);
+  if (name === "field rotation") {
+    const field = view.element.lastChild.firstChild;
+    field.focus({ preventScroll: true });
+    field.setSelectionRange(5, 9, "backward");
+    view.field = field;
+    view.offset = root.scrollHeight - root.clientHeight - 5;
+    root.scrollTop = view.offset;
+    assert.ok(view.offset > 0 && root.scrollTop === view.offset, "scrollable list");
+    view.scrollChanges = 0;
+  }
   first = root.firstChild;
   selectionReads = writerCount = 0;
 };
@@ -239,6 +268,19 @@ exports.run = async () => {
       );
     if (scenario === "reorder")
       assert.equal(view.element.firstChild.firstChild.textContent, "row 0 " + (phase % 2));
+    if (scenario === "field rotation") {
+      const { field } = view;
+      assert.ok(
+        document.activeElement === field &&
+          field.parentElement === (phase % 2 ? view.element.firstChild : view.element.lastChild),
+        "active field followed row",
+      );
+      assert.deepEqual(
+        [field.selectionStart, field.selectionEnd, field.selectionDirection],
+        [5, 9, "backward"],
+      );
+      if (root.scrollTop !== view.offset) view.scrollChanges++;
+    }
     if (scenario === "cache tour") {
       assert.equal(view.element.firstChild.textContent, "row " + pageStart(phase));
       assert.equal(view.element.lastChild.textContent, "row " + (pageStart(phase) + count - 1));
@@ -303,7 +345,8 @@ exports.verify = async () => {
     changes.disconnect();
     assert.equal(view.element.lastChild.dataset.index, String(count - 1));
     assert.equal(view.element.lastChild.getAttribute("aria-posinset"), String(count));
-  } else if (scenario === "stream") assert.equal(view.element.textContent, view.text);
+  } else if (scenario === "field rotation") checks.scrollChanges = view.scrollChanges;
+  else if (scenario === "stream") assert.equal(view.element.textContent, view.text);
   else if (scenario === "reorder")
     assert.equal(view.element.firstChild.firstChild.textContent, "row 0 0");
   else if (scenario.startsWith("counter")) {

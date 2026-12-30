@@ -33,6 +33,141 @@ function observe(t, parent) {
   return observer;
 }
 
+for (const tag of ["input", "textarea"]) {
+  test(
+    tag + " keeps its focused selection through edits before and after the selected text",
+    (t) => {
+      const field = (value) => $(tag, { value });
+      let tree = field("old result");
+      const node = mount(t, tree);
+      node.focus();
+      node.setSelectionRange(4, 10, "backward");
+      const events = [];
+      for (const name of ["blur", "focus", "input", "change"])
+        node.addEventListener(name, () => events.push(name));
+      for (const value of ["longer result", "longer result!", "📜 result!", "result!", "result"]) {
+        const next = field(value);
+        patch(tree, next);
+        assert.ok(
+          document.activeElement === node && next.domNode === node,
+          "original control stayed focused",
+        );
+        const start = value.indexOf("result");
+        assert.deepEqual(
+          [node.selectionStart, node.selectionEnd, node.selectionDirection],
+          [start, start + 6, "backward"],
+        );
+        tree = next;
+      }
+      node.setSelectionRange(2, 2);
+      const next = field("new result");
+      patch(tree, next);
+      assert.deepEqual([node.selectionStart, node.selectionEnd], [6, 6]);
+      patch(next, field("replacement"));
+      assert.deepEqual([node.selectionStart, node.selectionEnd], [11, 11]);
+      assert.deepEqual(events, []);
+    },
+  );
+}
+
+test("textarea preserves offsets after native line ending normalization", (t) => {
+  const tree = $("textarea", { value: "one\ntwo" });
+  const field = mount(t, tree);
+  field.focus();
+  field.setSelectionRange(4, 7, "forward");
+  patch(tree, $("textarea", { value: "new\r\none\r\ntwo" }));
+  assert.equal(field.value, "new\none\ntwo");
+  assert.deepEqual([field.selectionStart, field.selectionEnd], [8, 11]);
+});
+
+test("unsupported input types keep their native value behavior", (t) => {
+  const build = (value) => $("input", { type: "number", value });
+  const first = build("42");
+  const field = mount(t, first);
+  field.focus();
+  patch(first, build("421"));
+  assert.equal(field.value, "421");
+  assert.ok(field.selectionStart === null, "native numeric input has no text selection");
+});
+
+test("an atomic move of the active field keeps nested offsets in a single move", (t) => {
+  const build = (keys) =>
+    $(
+      "main",
+      null,
+      keys.map((key) => $("div", { key }, key === 119 ? $("input", { value: "hello" }) : null)),
+    );
+  const keys = Array.from({ length: 120 }, (_, i) => i);
+  const tree = build(keys);
+  const list = mount(t, tree);
+  const row = list.lastChild,
+    field = row.firstChild;
+  field.focus();
+  field.setSelectionRange(1, 4, "backward");
+  list.scrollTop = 42;
+  row.scrollLeft = 15;
+  field.scrollLeft = 21;
+  let moves = 0;
+  list.moveBefore = (node, before) => {
+    moves++;
+    // jsdom's insertBefore blurs the field. Simulate Chromium's atomic
+    // focus retention and its automatic reveal of the caret.
+    list.insertBefore(node, before);
+    field.focus();
+    list.scrollTop = 0;
+    row.scrollLeft = 0;
+    field.scrollLeft = 0;
+  };
+  patch(tree, build([119, ...keys.slice(0, -1)]));
+  assert.equal(moves, 1);
+  assert.ok(list.firstChild === row && document.activeElement === field, "kept the active row");
+  assert.deepEqual([list.scrollTop, row.scrollLeft, field.scrollLeft], [42, 15, 21]);
+});
+
+test("a move callback that focuses a different field owns the scroll position", (t) => {
+  const build = (keys) =>
+    $(
+      "main",
+      null,
+      Array.from(keys, (key) => $("input", { key })),
+    );
+  const tree = build("abc");
+  const list = mount(t, tree);
+  const first = list.firstChild,
+    last = list.lastChild;
+  first.focus();
+  list.scrollTop = 12;
+  list.moveBefore = (node, before) => {
+    list.insertBefore(node, before);
+    last.focus();
+    list.scrollTop = 71;
+  };
+  patch(tree, build("bca"));
+  assert.ok(document.activeElement === last, "new focus wins");
+  assert.equal(list.scrollTop, 71);
+});
+
+test("moving an unrelated row does not read scroll geometry", (t) => {
+  const build = (keys) =>
+    $(
+      "main",
+      null,
+      Array.from(keys, (key) => $("input", { key })),
+    );
+  const tree = build("abc");
+  const list = mount(t, tree);
+  list.lastChild.focus();
+  list.moveBefore = list.insertBefore;
+  for (const name of ["scrollLeft", "scrollTop"])
+    Object.defineProperty(list, name, {
+      get() {
+        throw new Error("unnecessary geometry read");
+      },
+    });
+  patch(tree, build("bca"));
+  assert.ok(document.activeElement === list.children[1], "retained unrelated field");
+});
+
 for (const name of ["innerHTML", "textContent"]) {
   test("switching from " + name + " to children keeps the new subtree mounted", (t) => {
     const raw = () => $("div", { [name]: "preview" });

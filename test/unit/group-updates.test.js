@@ -57,6 +57,189 @@ function setup(t, count = 3) {
   return { rows, container, events, host, writes, reads };
 }
 
+for (const active of [false, true]) {
+  test(
+    "batch shares independent requests " +
+      (active ? "with a live range" : "with an empty selection"),
+    async (t) => {
+      const { rows, host, writes, container, events } = setup(t, 120);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      const first = rows[6].element.firstChild,
+        last = rows[100].element.firstChild;
+      if (active) selection.setBaseAndExtent(last, 3, first, 0);
+      const probe = t.mock.method(document, "getSelection", () => selection);
+      const done = etch.batch(() =>
+        Promise.all(
+          rows.map((row) => {
+            row.value = "new old";
+            const request = etch.update(row);
+            assert.ok(
+              request === etch.batch(() => etch.update(row)),
+              "nested call reused its member",
+            );
+            return request;
+          }),
+        ),
+      );
+      assert.equal(writes.length, 1);
+      assert.equal(events.length, 0);
+      host.flush();
+      await done;
+      assert.equal(container.textContent, "new old".repeat(120));
+      assert.equal(probe.mock.callCount(), active ? 2 : 1);
+      if (active) {
+        assert.ok(
+          selection.anchorNode === last && selection.focusNode === first,
+          "kept reversed endpoints",
+        );
+        assert.deepEqual([selection.anchorOffset, selection.focusOffset], [7, 4]);
+      }
+    },
+  );
+}
+
+test("batch respects earlier requests, explicit groups and the end of the synchronous scope", async (t) => {
+  const { rows, host, writes, events } = setup(t, 5);
+  const prior = etch.update(rows[0]);
+  const promises = etch.batch(() => [
+    etch.update(rows[0]),
+    etch.update(rows[1]),
+    etch.updateAll([rows[2]]),
+    etch.update(rows[3]),
+  ]);
+  assert.ok(prior === promises[0], "kept earlier waiter");
+  promises.push(etch.update(rows[4]));
+  assert.equal(writes.length, 5);
+  host.flush();
+  await Promise.all(promises);
+  assert.deepEqual(
+    events,
+    rows.map((_, i) => "render " + i),
+  );
+});
+
+test("a failed batch member leaves each peer and its read hooks independent", async (t) => {
+  const { rows, host, writes, reads } = setup(t, 4);
+  const [protectedRow, changed, failed, healthy] = rows;
+  protectedRow.tag = changed.tag = "article";
+  failed.readAfterUpdate = () => {
+    throw new Error("read failed");
+  };
+  healthy.value = "done";
+  let measured = false;
+  healthy.readAfterUpdate = () => {
+    measured = true;
+  };
+  const [first, second, third, fourth] = etch.batch(() => [
+    etch.update(protectedRow, false),
+    etch.update(changed),
+    etch.update(failed),
+    etch.update(healthy),
+  ]);
+  const done = Promise.all([
+    assert.rejects(first, /root node type/),
+    second,
+    assert.rejects(third, /read failed/),
+    fourth,
+  ]);
+  assert.equal(writes.length, 1);
+  writes.shift()();
+  assert.equal(reads.length, 2);
+  assert.equal(measured, false);
+  host.flush();
+  await done;
+  assert.equal(measured, true);
+  assert.equal(protectedRow.element.localName, "div");
+  assert.equal(changed.element.localName, "article");
+  assert.equal(healthy.element.textContent, "done");
+});
+
+test("a batch exits on throw and does not capture an async continuation", async (t) => {
+  const { rows, host, writes } = setup(t);
+  let first;
+  assert.throws(
+    () =>
+      etch.batch(() => {
+        first = etch.update(rows[0]);
+        throw new Error("caller failed");
+      }),
+    /caller failed/,
+  );
+  const done = etch.batch(async () => {
+    const second = etch.update(rows[1]);
+    await Promise.resolve();
+    return Promise.all([second, etch.update(rows[2])]);
+  });
+  await Promise.resolve();
+  assert.equal(writes.length, 3);
+  host.flush();
+  await Promise.all([first, done]);
+});
+
+test("clearing the host queue inside a batch starts a fresh request", async (t) => {
+  const { rows, host, writes, events } = setup(t);
+  const done = etch.batch(() => {
+    const old = etch.update(rows[0]);
+    writes.length = 0;
+    host.end();
+    return Promise.all([old, etch.update(rows[1]), etch.update(rows[2])]);
+  });
+  assert.equal(writes.length, 1);
+  host.flush();
+  await done;
+  assert.deepEqual(events, ["render 1", "render 2"]);
+});
+
+test("a failed batch schedule leaves the same scope available for retry", async (t) => {
+  const { host, rows, events, writes } = setup(t);
+  const fail = t.mock.method(host, "getNextUpdatePromise", () => {
+    throw new Error("host unavailable");
+  });
+  const done = etch.batch(() => {
+    assert.throws(() => etch.update(rows[0]), /host unavailable/);
+    fail.mock.restore();
+    return Promise.all(rows.map((row) => etch.update(row)));
+  });
+  assert.equal(writes.length, 2);
+  host.flush();
+  await done;
+  assert.deepEqual(events, ["render 0", "render 1", "render 2"]);
+});
+
+test("a cleared batch cannot replay against a retry or a remounted row", async (t) => {
+  const { rows, host, writes, events } = setup(t);
+  const done = etch.batch(() => Promise.all(rows.map((r) => etch.update(r))));
+  const late = writes.shift();
+  host.end();
+  await done;
+  const retry = etch.batch(() => Promise.all(rows.map((r) => etch.update(r))));
+  etch.destroySync(rows[1]);
+  etch.initialize(rows[1]);
+  events.length = 0;
+  late();
+  assert.equal(events.length, 0);
+  host.flush();
+  await retry;
+  assert.deepEqual(events, ["render 0", "render 2"]);
+});
+
+test("an earlier writer can move a live selection to a later member of a batch", async (t) => {
+  const { rows, host } = setup(t, 4);
+  const selection = window.getSelection();
+  const old = rows[2].element.firstChild,
+    next = rows[3].element.firstChild;
+  selection.setBaseAndExtent(old, 3, old, 0);
+  rows[1].writeAfterUpdate = () => selection.setBaseAndExtent(next, 3, next, 0);
+  for (const row of rows) row.value = "new old";
+  const done = etch.batch(() => Promise.all(rows.map((r) => etch.update(r))));
+  host.flush();
+  await done;
+  assert.ok(selection.anchorNode === next && selection.focusNode === next, "kept the new range");
+  assert.equal(selection.toString(), "old");
+  assert.deepEqual([selection.anchorOffset, selection.focusOffset], [7, 4]);
+});
+
 for (const sync of [true, false]) {
   test(
     (sync ? "sync" : "scheduled") +
