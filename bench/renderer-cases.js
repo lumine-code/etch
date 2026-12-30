@@ -53,6 +53,7 @@ exports.cases = (library) => {
     "cached slide",
     "block slide",
     "cache tour",
+    "fresh descriptions",
     "switch",
     "counter",
     "listener",
@@ -81,6 +82,8 @@ function pageStart(phase) {
 
 function renderRow(id, phase) {
   const label = "row " + id;
+  if (scenario === "fresh descriptions")
+    return dom("div", { key: id }, dom("span", null, label), dom("b", null, "title"));
   if (scenario.startsWith("prefix")) return dom("section", null, (phase % 2 ? "new " : "") + label);
   if (scenario === "switch" && phase % 2) return dom("section", { key: id, textContent: label });
   if (scenario === "counter") return dom("section", { key: id }, 1000 + phase + " ms");
@@ -181,7 +184,7 @@ exports.prepare = async (library, name) => {
         return dom(
           "article",
           null,
-          Array.from({ length: count }, (_, i) =>
+          Array.from({ length: name === "fresh descriptions" ? 2000 : count }, (_, i) =>
             renderRow(i + (name === "slide" ? this.phase % 2 : 0), this.phase),
           ),
         );
@@ -278,6 +281,9 @@ exports.verify = async () => {
     assert.equal(mounted.length - checks.detachedRows, count);
     view.element.firstChild.click();
     assert.deepEqual(clicked, [pageStart(view.phase), view.phase]);
+  } else if (scenario === "fresh descriptions") {
+    assert.equal(view.element.children.length, 2000);
+    assert.equal(view.element.lastChild.textContent, "row 1999title");
   } else if (scenario === "attributes") {
     checks.attributeWrites = 0;
     const changes = new MutationObserver((records) => {

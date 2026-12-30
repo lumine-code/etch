@@ -186,7 +186,7 @@ Etch builds a fresh replacement before retiring the old tree. For a list change 
 
 This also works when a replacement includes cached virtual nodes. Etch prepares separate mount state for the branches still in use, so a failed constructor leaves their original elements, instances and listener bindings available for a retry. Earlier updates to retained siblings and side effects in application callbacks are not rolled back.
 
-When a row leaves a window, Etch releases its DOM and component references after a successful patch. Keep the virtual description in your cache and use the component's current refs to access live elements. Reentering the window creates a new mount. A row that stays in the window keeps the existing mount.
+After a successful patch Etch releases the DOM, component and listener references in superseded descriptions, including when a new description takes over an existing row. Keep virtual descriptions in your cache and use the component's current refs to access live elements. Reentering the window creates a new mount. A row that stays in the window keeps the existing mount.
 
 ##### Update hooks
 
@@ -324,6 +324,8 @@ This feature makes it easy to mix components written in different versions of Et
 Give each sibling a stable, unique `key` when its position can change. For example, use the item's ID as the key in a scrolling list. A row index that changes as you scroll can associate a focused input with a different item.
 
 Etch reuses children with matching tags and keys. When a list slides by one row, only the departing and arriving rows need structural DOM changes. Matching runs in linear time when retained rows stay in order. For a reorder, Etch finds the longest increasing subsequence of old positions in O(n log n) time and leaves those rows in place. In Electron, it uses atomic moves for the remaining rows to preserve focus.
+
+If you reuse the exact same virtual node objects, Etch also recognizes them when they change position among unkeyed siblings. Use each object in only one position at a time. When your render creates fresh objects, keep using stable keys to identify the items.
 
 ### References
 
@@ -482,5 +484,9 @@ The benchmark runs a local fixture in an isolated hidden window and writes `resu
 Most cases use 120 rows. The cached list cases move a 2000-row window by one row or by 24 rows. The cache tour moves through 20 pages of 120 rows and counts cached references to detached elements after the return trip. This count measures retained references, not bytes of memory. The stable group case schedules 1000 independent views whose render methods return cached trees, isolating scheduling costs. The streaming case appends text to a long report.
 
 Timings cover a synchronous update or a manually drained scheduler through a layout read. The report includes median, p95 and worst times in milliseconds, total layout and style recalculation counts, and selection checks. The attribute mutation count comes from a separate update. Compare `prefix scheduled` with `prefix grouped scheduled` for the same workload. These measurements exclude compositor presentation and real input latency.
+
+### Measuring memory retention
+
+Pass `--retention` with a separate output directory to run the memory checks. The renderer holds ten revisions of a keyed list or deliberately keeps scheduler callbacks alive after teardown. The driver requests garbage collection in a separate renderer task before and after replaying the queue. Each case tracks 120 components and their original elements with weak references. `liveViews` and `liveNodes` count surviving targets. `cachedHandles` counts old row descriptions that still point to a DOM node. These are object counts, independent of the timing samples. Pending promises still follow the host's frame boundary.
 
 Got ideas to make this package better, found a bug, or want to help add new features? Just drop your thoughts on GitHub. Any feedback is welcome!

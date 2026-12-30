@@ -13,6 +13,7 @@ const { values } = parseArgs({
     out: { type: "string" },
     baseline: { type: "string" },
     library: { type: "string" },
+    retention: { type: "boolean" },
   },
 });
 if (!values.out) throw new Error("Provide --out <new benchmark directory>");
@@ -37,7 +38,13 @@ async function measure(win) {
     );
   const call = (method, ...args) =>
     contents.executeJavaScript(
-      "require('./renderer-cases.js')." + method + "(..." + JSON.stringify(args) + ")",
+      "require('./" +
+        (values.retention ? "retention" : "renderer") +
+        "-cases.js')." +
+        method +
+        "(..." +
+        JSON.stringify(args) +
+        ")",
     );
   const candidate = values.library
     ? path.resolve(values.library)
@@ -52,6 +59,18 @@ async function measure(win) {
     const build = library === baseline ? "baseline" : "candidate";
     for (const name of await call("cases", library)) {
       await call("prepare", library, name);
+      if (values.retention) {
+        // A WeakRef target survives the job that created or read it.
+        // Keep collection and inspection in separate renderer jobs.
+        for (const phase of ["pending", "settled"]) {
+          if (phase === "settled") await call("drain");
+          await dev.sendCommand("HeapProfiler.collectGarbage");
+          await dev.sendCommand("HeapProfiler.collectGarbage");
+          report.samples.push({ build, name, phase, ...(await call("inspect")) });
+        }
+        await call("reset");
+        continue;
+      }
       const before = await metrics();
       const timing = await call("run");
       const after = await metrics();
