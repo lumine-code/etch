@@ -280,3 +280,82 @@ test("children forwarded through a wrapper keep their refs and listener owner af
   assert.ok(!owner.refs.changed, "cleared removed ref on owner");
   etch.destroySync(owner);
 });
+
+test("many leaf reorders share an empty selection check only within one patch", (t) => {
+  const table = (keys) =>
+    $(
+      "main",
+      null,
+      Array.from({ length: 50 }, (_, i) =>
+        $(
+          "div",
+          { key: i },
+          Array.from(keys, (key) => $("span", { key }, key + " label")),
+        ),
+      ),
+    );
+  const before = table("abc");
+  const parent = mount(t, before);
+  const selection = window.getSelection();
+  selection.removeAllRanges();
+  t.after(() => selection.removeAllRanges());
+  const getSelection = t.mock.method(document, "getSelection", () => selection);
+  const options = Object.freeze({});
+  const after = table("bca");
+  patch(before, after, options);
+  assert.equal(getSelection.mock.callCount(), 1);
+  assert.equal(parent.lastChild.textContent, "b labelc labela label");
+  const selected = parent.lastChild.lastChild.firstChild;
+  selection.setBaseAndExtent(selected, 5, selected, 2);
+  patch(after, table("abc"), options);
+  assert.ok(
+    selection.anchorNode === selected && selection.focusNode === selected,
+    "the next patch saw the new selection",
+  );
+  assert.deepEqual([selection.anchorOffset, selection.focusOffset], [5, 2]);
+});
+
+test("a ref callback can select text between two lists being reordered", (t) => {
+  const selection = window.getSelection();
+  selection.removeAllRanges();
+  t.after(() => selection.removeAllRanges());
+  const build = (keys, ref) => $("main", null, rows(keys), $("aside", { ref }), rows(keys));
+  const options = { refs: {} };
+  const before = build(["alpha", "beta", "gamma"], null);
+  const parent = mount(t, before);
+  const selected = parent.lastChild.firstChild.firstChild;
+  const next = build(["beta", "gamma", "alpha"], (node) => {
+    if (node) selection.setBaseAndExtent(selected, 4, selected, 1);
+  });
+  patch(before, next, options);
+  assert.ok(
+    selection.anchorNode === selected && selection.focusNode === selected,
+    "kept the callback selection",
+  );
+  assert.deepEqual([selection.anchorOffset, selection.focusOffset], [4, 1]);
+});
+
+test("rechecks the selection after a component updates between lists", (t) => {
+  const selection = window.getSelection();
+  selection.removeAllRanges();
+  t.after(() => selection.removeAllRanges());
+  let selected;
+  class Picker {
+    constructor() {
+      this.element = document.createElement("aside");
+    }
+    update() {
+      selection.setBaseAndExtent(selected, 4, selected, 1);
+    }
+  }
+  const build = (keys) => $("main", null, rows(keys), $(Picker), rows(keys));
+  const before = build(["alpha", "beta", "gamma"]);
+  const parent = mount(t, before);
+  selected = parent.lastChild.firstChild.firstChild;
+  patch(before, build(["beta", "gamma", "alpha"]));
+  assert.ok(
+    selection.anchorNode === selected && selection.focusNode === selected,
+    "kept the new selection",
+  );
+  assert.deepEqual([selection.anchorOffset, selection.focusOffset], [4, 1]);
+});
