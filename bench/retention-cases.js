@@ -12,6 +12,9 @@ exports.cases = (library) => [
   "between write and read",
   "sync read",
   "completed callbacks",
+  "failed write",
+  "failed read",
+  "failed initialization",
   "remount",
   ...(require(library).updateAll ? ["queued group"] : []),
   ...(require(library).batch ? ["queued batch"] : []),
@@ -97,6 +100,47 @@ function createView() {
   return view;
 }
 
+// A diagnostic error may carry the view that failed. Keeping a delivered
+// callback in the host must not keep the rejected promise and its reason.
+async function failedFrame(name) {
+  const views = Array.from({ length: count }, createView);
+  const hook = name === "failed read" ? "readAfterUpdate" : "writeAfterUpdate";
+  for (const view of views) {
+    view[hook] = function () {
+      throw new Error("failed hook", { cause: this });
+    };
+  }
+  const done = Promise.allSettled(views.map((view) => etch.update(view)));
+  await flush();
+  for (const result of await done) assert.equal(result.status, "rejected");
+  for (const view of views) etch.destroySync(view);
+}
+
+function failedInitialization() {
+  function trackNode(node) {
+    if (node) nodes.push(new WeakRef(node));
+  }
+  class Broken {
+    constructor() {
+      throw new Error("broken child");
+    }
+  }
+  for (let i = 0; i < count; i++) {
+    const tree = etch.dom(
+      "main",
+      null,
+      etch.dom("button", { ref: trackNode }),
+      etch.dom(Broken),
+      etch.dom("aside"),
+    );
+    cache.push([tree, ...tree.children]);
+    const view = { render: () => tree, update() {} };
+    assert.throws(() => etch.initialize(view), /broken child/);
+    views.push(new WeakRef(view));
+  }
+  assert.equal(nodes.length, count);
+}
+
 exports.prepare = async (library, name) => {
   etch = require(library);
   cache = [];
@@ -106,6 +150,8 @@ exports.prepare = async (library, name) => {
   queue = scheduler();
   etch.setScheduler(queue);
   if (name === "cached revisions") prepareHistory();
+  else if (name === "failed initialization") failedInitialization();
+  else if (name === "failed read" || name === "failed write") await failedFrame(name);
   else {
     const components = Array.from({ length: count }, createView);
     if (name === "queued group") etch.updateAll(components);

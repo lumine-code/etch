@@ -94,7 +94,9 @@ Use Etch's three lifecycle functions to associate a component with a DOM element
 
 #### `etch.initialize(component)`
 
-This function associates a component object with a DOM element. Its only requirement is that the object you pass to it has a `render` method that returns a virtual DOM tree constructed with the `etch.dom` helper ([Babel][babel] can be configured to compile JSX expressions to `etch.dom` calls). This function calls `render` and uses the result to build a DOM element, which it assigns to the `.element` property on your component object. `etch.initialize` also assigns any references (discussed later) to a `.refs` object on your component.
+The component must implement `update(props, children)` and `render()`. Etch calls `render()` to get a virtual DOM tree constructed with `etch.dom` ([Babel][babel] can compile JSX expressions to `etch.dom` calls). It builds the DOM element, assigns it to `.element` and collects named references in `.refs`.
+
+If initialization fails, Etch cancels the mount's queued work, calls `destroy()` on children that finished construction and releases published refs. It rethrows the original error. If cleanup also fails, the resulting `AggregateError` lists the original failure first and exposes it as `cause`. You can retry with `etch.initialize(component)`. Callbacks from the failed mount cannot update the new one.
 
 This function is typically called at the end of your component's constructor:
 
@@ -510,5 +512,7 @@ Timings cover a synchronous update or a manually drained scheduler through a lay
 ### Measuring memory retention
 
 Pass `--retention` with a separate output directory to run the memory checks. The renderer holds ten revisions of a keyed list or deliberately keeps scheduler callbacks alive after teardown. The driver requests garbage collection in a separate renderer task before and after replaying the queue. Each case tracks 120 components and their original elements with weak references. `liveViews` and `liveNodes` count surviving targets. `cachedHandles` counts old row descriptions that still point to a DOM node. These are object counts, independent of the timing samples. Pending promises still follow the host's frame boundary.
+
+The failed initialization case keeps the virtual trees in a cache after a child constructor throws. The failed write and read cases attach the offending view to the error and keep the host callbacks after the caller has handled the rejection.
 
 Got ideas to make this package better, found a bug, or want to help add new features? Just drop your thoughts on GitHub. Any feedback is welcome!

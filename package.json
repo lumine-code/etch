@@ -34,7 +34,7 @@
   },
   "scripts": {
     "test": "npm run test:syntax && node --test test/unit/*.test.js",
-    "test:syntax": "node --check lib/index.js && node --check lib/dom.js && node --check lib/render.js && node --check lib/mount-state.js && node --check lib/patch.js && node --check lib/update-props.js && node --check lib/update-text.js && node --check lib/current-selection.js && node --check lib/component-helpers.js && node --check lib/default-scheduler.js && node --check lib/scheduler-assignment.js && node --check lib/update-ref.js && node --check lib/event-listener-props.js && node --check lib/svg-attribute-translations.js && node --check lib/svg-tags.js",
+    "test:syntax": "node --check lib/index.js && node --check lib/dom.js && node --check lib/render.js && node --check lib/mount-state.js && node --check lib/patch.js && node --check lib/update-props.js && node --check lib/update-text.js && node --check lib/current-selection.js && node --check lib/component-lifecycle.js && node --check lib/frame-queue.js && node --check lib/component-helpers.js && node --check lib/default-scheduler.js && node --check lib/scheduler-assignment.js && node --check lib/update-ref.js && node --check lib/event-listener-props.js && node --check lib/svg-attribute-translations.js && node --check lib/svg-tags.js",
     "lint": "eslint . --max-warnings 0 && prettier --check .",
     "format": "prettier --write ."
   },
