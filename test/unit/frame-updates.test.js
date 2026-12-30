@@ -205,6 +205,27 @@ test("a cleared frame cannot deliver a stale measurement over a retry", async (t
   assert.equal(events.length, 5);
 });
 
+test("clearing a frame retires every nested read and leaves the next frame intact", async (t) => {
+  const queue = setup(t);
+  const { parent, events } = queue;
+  parent.readAfterUpdate = () => events.push("read parent");
+  const first = etch.update(parent);
+  queue.write();
+  const abandoned = queue.reads.splice(0);
+  assert.equal(abandoned.length, 2);
+  queue.finish();
+  // Start the retry before the previous frame's promise handlers run.
+  parent.value = "retry";
+  const second = etch.update(parent);
+  queue.write();
+  await first;
+  for (const read of abandoned) read();
+  assert.equal(events.length, 4);
+  queue.finish();
+  await second;
+  assert.deepEqual(events.slice(4), ["read retry", "read parent"]);
+});
+
 test("explicit sync updates keep their individual reads and leave scheduled work intact", async (t) => {
   const queue = setup(t);
   const { parent, child, events } = queue;
