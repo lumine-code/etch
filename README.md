@@ -343,7 +343,7 @@ This feature makes it easy to mix components written in different versions of Et
 
 Give each sibling a stable, unique `key` when its position can change. For example, use the item's ID as the key in a scrolling list. A row index that changes as you scroll can associate a focused input with a different item.
 
-Etch reuses children with matching tags and keys. When a list slides by one row, only the departing and arriving rows need structural DOM changes. Matching runs in linear time when retained rows stay in order. For a reorder, Etch finds the longest increasing subsequence of old positions in O(n log n) time and leaves those rows in place. In Electron, it uses atomic moves for the remaining rows to preserve focus.
+Etch reuses children with matching tags and keys. When a list slides by one row, only the departing and arriving rows need structural DOM changes. Matching runs in linear time when retained rows stay in order. If two adjacent blocks of cached rows trade places, Etch verifies their identities in one linear pass and moves the shorter block. It also checks for small block rotations of freshly rendered keyed rows. For other reorders, Etch finds the longest increasing subsequence of old positions in O(n log n) time and leaves those rows in place. In Electron, it uses atomic moves for the remaining rows to preserve focus.
 
 If you reuse the exact same virtual node objects, Etch also recognizes them when they change position among unkeyed siblings. Use each object in only one position at a time. When your render creates fresh objects, keep using stable keys to identify the items.
 
@@ -506,6 +506,8 @@ The benchmark runs a local fixture in an isolated hidden window and writes `resu
 Most cases use 120 rows. The cached list cases move a 2000-row window by one row or by 24 rows. The cache tour moves through 20 pages of 120 rows and counts cached references to detached elements after the return trip. This count measures retained references, not bytes of memory. The stable group case schedules 1000 independent views whose render methods return cached trees, isolating scheduling costs. The streaming case appends text to a long report.
 
 Compare `prefix scheduled` with `prefix batch scheduled` for the same individual requests inside a batch. The `field rotation` case moves a focused input between the ends of a 2000-row list. It checks focus and selection after every move and reports how many samples departed from the initial scroll offset in `scrollChanges`.
+
+The `block rotation` case moves 24 cached rows across a list of 2000 while keeping a reversed selection in the moving block. The `sparse updates` case changes two distant labels with a selection between them. Both report `movedRows` from a separate update with a mutation observer.
 
 Timings cover a synchronous update or a manually drained scheduler through a layout read. The report includes median, p95 and worst times in milliseconds, total layout and style recalculation counts, and selection checks. Attribute mutations and counter text writes are counted in a separate update. Compare `counter` with `counter selected` to see the cost of keeping a reversed selection over the units in one row. Compare `prefix scheduled` with `prefix grouped scheduled` for the same workload. These measurements exclude compositor presentation and real input latency.
 

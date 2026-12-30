@@ -51,6 +51,8 @@ exports.cases = (library) => {
     ...(lib.batch ? ["prefix batch scheduled", "prefix selected batch scheduled"] : []),
     "reorder",
     "field rotation",
+    "block rotation",
+    "sparse updates",
     "slide",
     "cached slide",
     "block slide",
@@ -184,6 +186,19 @@ exports.prepare = async (library, name) => {
           if (this.phase % 2) items.unshift(items.pop());
           return dom("article", null, items);
         }
+        if (name === "block rotation") {
+          const items =
+            this.phase % 2
+              ? this.cache.slice(block).concat(this.cache.slice(0, block))
+              : this.cache;
+          return dom("article", null, items);
+        }
+        if (name === "sparse updates") {
+          const items = this.cache.slice();
+          for (const id of [1, items.length - 2])
+            items[id] = dom("section", { key: id }, "row " + id + " " + this.phase);
+          return dom("article", null, items);
+        }
         if (name === "cache tour") {
           const first = pageStart(this.phase);
           return dom("article", null, this.cache.slice(first, first + count));
@@ -210,6 +225,8 @@ exports.prepare = async (library, name) => {
           key === 1999 ? dom("input", { value: "edit this field" }) : String(key),
         ),
       );
+    } else if (name === "block rotation" || name === "sparse updates") {
+      view.cache = Array.from({ length: 2000 }, (_, id) => renderRow(id, 0));
     } else if (name === "cache tour" || name === "cached slide" || name === "block slide") {
       const length = name === "cache tour" ? pageCount * count : 2000 + block;
       view.cache = Array.from({ length }, (_, id) => renderRow(id, 0));
@@ -228,6 +245,10 @@ exports.prepare = async (library, name) => {
     selected = rows[5].element.firstChild;
     anchorOffset = 4;
     focusOffset = 0;
+  } else if (name === "block rotation" || name === "sparse updates") {
+    selected = view.element.children[name === "block rotation" ? 5 : 1000].firstChild;
+    anchorOffset = 4;
+    focusOffset = 1;
   } else if (name === "switch" || name === "stream" || name.endsWith("slide")) {
     selected = (name === "stream" ? view.element : view.element.children[50]).firstChild;
     anchorOffset = 4;
@@ -268,6 +289,14 @@ exports.run = async () => {
       );
     if (scenario === "reorder")
       assert.equal(view.element.firstChild.firstChild.textContent, "row 0 " + (phase % 2));
+    if (scenario === "block rotation") {
+      assert.equal(view.element.firstChild.textContent, "row " + (phase % 2 ? block : 0));
+      assert.equal(view.element.lastChild.textContent, "row " + (phase % 2 ? block - 1 : 1999));
+    }
+    if (scenario === "sparse updates") {
+      assert.equal(view.element.children[1].textContent, "row 1 " + phase);
+      assert.equal(view.element.children[1998].textContent, "row 1998 " + phase);
+    }
     if (scenario === "field rotation") {
       const { field } = view;
       assert.ok(
@@ -345,6 +374,15 @@ exports.verify = async () => {
     changes.disconnect();
     assert.equal(view.element.lastChild.dataset.index, String(count - 1));
     assert.equal(view.element.lastChild.getAttribute("aria-posinset"), String(count));
+  } else if (scenario === "block rotation" || scenario === "sparse updates") {
+    // Count structural changes independently of the timed iterations.
+    const changes = new MutationObserver(() => {});
+    changes.observe(view.element, { childList: true });
+    view.phase++;
+    etch.updateSync(view);
+    checks.movedRows = changes.takeRecords().reduce((n, r) => n + r.removedNodes.length, 0);
+    changes.disconnect();
+    assert.equal(checks.movedRows, scenario === "block rotation" ? block : 0);
   } else if (scenario === "field rotation") checks.scrollChanges = view.scrollChanges;
   else if (scenario === "stream") assert.equal(view.element.textContent, view.text);
   else if (scenario === "reorder")
