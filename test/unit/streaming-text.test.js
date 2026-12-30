@@ -185,3 +185,118 @@ test("custom elements still receive textContent assignments", (t) => {
   assert.deepEqual(writes, ["one", "two"]);
   assert.equal(parent.textContent, "two");
 });
+
+test("switching between textContent and a text child keeps one live text node", (t) => {
+  const prop = (value) => dom("span", { textContent: value });
+  const child = (value) => dom("span", null, value);
+  let tree = prop("answer");
+  const { parent, selection, observer } = mount(t, tree);
+  const text = parent.firstChild;
+  selection.setBaseAndExtent(text, 6, text, 0);
+  for (const [next, expected] of [
+    [child("answer"), "answer"],
+    [prop("answer"), "answer"],
+    [child("answer!"), "answer!"],
+    [child("answer!!"), "answer!!"],
+    [prop("the answer!!"), "the answer!!"],
+    [prop("the answer"), "the answer"],
+    [child("answer"), "answer"],
+  ]) {
+    const previous = text.data;
+    patch(tree, next);
+    assert.ok(parent.firstChild === text, "kept the original text node");
+    assert.equal(parent.textContent, expected);
+    if (next.children.length)
+      assert.ok(next.children[0].domNode === text, "published the matching child");
+    assert.equal(selection.toString(), "answer");
+    assert.ok(selection.anchorOffset > selection.focusOffset, "preserved direction");
+    assert.deepEqual(
+      observer.takeRecords().map((r) => r.type),
+      previous === expected ? [] : ["characterData"],
+    );
+    tree = next;
+  }
+});
+
+test("numeric and empty labels keep the native textContent and virtual child contracts", (t) => {
+  let tree = dom("span", { textContent: 0 });
+  const { parent, observer } = mount(t, tree);
+  const asChild = dom("span", null, 0);
+  patch(tree, asChild);
+  assert.ok(asChild.children[0].domNode === parent.firstChild, "published zero");
+  const asString = dom("span", { textContent: "0" });
+  patch(asChild, asString);
+  assert.equal(observer.takeRecords().length, 0);
+  const emptyProp = dom("span", { textContent: "" });
+  patch(asString, emptyProp);
+  assert.equal(parent.childNodes.length, 0);
+  const emptyChild = dom("span", null, "");
+  patch(emptyProp, emptyChild);
+  assert.equal(parent.childNodes.length, 1);
+  assert.ok(emptyChild.children[0].domNode === parent.firstChild, "empty child still has a node");
+  patch(emptyChild, dom("span", { textContent: 0 }));
+  assert.equal(parent.textContent, "0");
+});
+
+test("a plain label transition clears mixed content and never adopts markup as text", (t) => {
+  const start = dom("span", { textContent: "label" });
+  const { parent } = mount(t, start);
+  parent.appendChild(document.createElement("br"));
+  const label = dom("span", null, "next");
+  patch(start, label);
+  assert.equal(parent.innerHTML, "next");
+  const markup = dom("span", { innerHTML: "<i>next</i>" });
+  patch(label, markup);
+  assert.equal(parent.firstChild.localName, "i");
+  const end = dom("span", null, "<i>next</i>");
+  patch(markup, end);
+  assert.equal(parent.innerHTML, "&lt;i&gt;next&lt;/i&gt;");
+});
+
+test("switching between text and markup keeps the new value regardless of prop order", (t) => {
+  const markup = "<b>answer</b>";
+  let tree = dom("div", { innerHTML: markup });
+  const { parent, observer } = mount(t, tree);
+  for (const props of [
+    { textContent: markup, innerHTML: null },
+    { innerHTML: markup, textContent: null },
+    { innerHTML: undefined, textContent: markup },
+    { textContent: undefined, innerHTML: markup },
+    { textContent: markup },
+    { innerHTML: markup },
+  ]) {
+    const next = dom("div", props);
+    patch(tree, next);
+    assert.equal(parent.innerHTML, props.innerHTML ?? "&lt;b&gt;answer&lt;/b&gt;");
+    assert.equal(observer.takeRecords().length, 1);
+    tree = next;
+  }
+});
+
+test("many short counters reuse an empty selection check, then honor a new selection", (t) => {
+  const build = (prefix, count, ref) =>
+    dom(
+      "main",
+      null,
+      dom("header", null, prefix + "jobs"),
+      Array.from({ length: 50 }, (_, i) =>
+        dom("span", { key: i, ref: i === 48 ? ref : null }, count + " ms"),
+      ),
+    );
+  const before = build("", 9, null);
+  const { parent, selection, observer } = mount(t, before);
+  selection.removeAllRanges();
+  const probe = t.mock.method(document, "getSelection", () => selection);
+  const text = parent.lastChild.firstChild;
+  const next = build("active ", 10, null);
+  patch(before, next);
+  assert.equal(probe.mock.callCount(), 1);
+  assert.equal(observer.takeRecords().length, 51);
+  const select = (node) => {
+    if (node) selection.setBaseAndExtent(text, 5, text, 2);
+  };
+  patch(next, build("all active ", 123, select), { refs: {} });
+  assert.equal(text.data, "123 ms");
+  assert.equal(selection.toString(), " ms");
+  assert.deepEqual([selection.anchorOffset, selection.focusOffset], [6, 3]);
+});

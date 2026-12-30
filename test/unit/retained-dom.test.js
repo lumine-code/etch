@@ -359,3 +359,84 @@ test("rechecks the selection after a component updates between lists", (t) => {
   );
   assert.deepEqual([selection.anchorOffset, selection.focusOffset], [4, 1]);
 });
+
+test("nested native cells with stable callback refs reuse one empty selection check", (t) => {
+  const selection = window.getSelection();
+  selection.removeAllRanges();
+  t.after(() => selection.removeAllRanges());
+  let refs = 0;
+  const ref = () => refs++;
+  const table = (keys) =>
+    $(
+      "main",
+      null,
+      Array.from({ length: 60 }, (_, i) =>
+        $(
+          "section",
+          { key: i },
+          Array.from(keys, (key) =>
+            $("span", { key, ref }, $("b", null, key), $("i", null, "item " + i)),
+          ),
+        ),
+      ),
+    );
+  const options = Object.freeze({ refs: {} });
+  const before = table("abc");
+  const parent = etch.render(before, options);
+  document.body.appendChild(parent);
+  t.after(() => parent.remove());
+  const first = parent.firstChild.firstChild;
+  const calls = t.mock.method(document, "getSelection", () => selection);
+  patch(before, table("bca"), options);
+  assert.equal(calls.mock.callCount(), 1);
+  assert.equal(refs, 180);
+  assert.ok(parent.firstChild.lastChild === first, "moved the original nested cell");
+});
+
+test("a move callback inside raw markup can select the next row and remove itself", (t) => {
+  const selection = window.getSelection();
+  selection.removeAllRanges();
+  t.after(() => selection.removeAllRanges());
+  let selected;
+  class PickOnMove extends HTMLElement {
+    connectedCallback() {
+      this.pick();
+    }
+    connectedMoveCallback() {
+      this.pick();
+    }
+    pick() {
+      if (!selected) return;
+      selection.setBaseAndExtent(selected, 4, selected, 1);
+      this.remove();
+    }
+  }
+  window.customElements.define("etch-pick-on-move", PickOnMove);
+  const build = (keys) =>
+    $(
+      "main",
+      null,
+      $(
+        "section",
+        null,
+        keys.map((key) =>
+          $("div", {
+            key,
+            innerHTML:
+              key === "alpha" ? "<b></b><i><etch-pick-on-move></etch-pick-on-move></i>" : key,
+          }),
+        ),
+      ),
+      rows(keys),
+    );
+  const before = build(["alpha", "beta", "gamma"]);
+  const parent = mount(t, before);
+  selected = parent.lastChild.firstChild.firstChild;
+  patch(before, build(["beta", "gamma", "alpha"]));
+  assert.ok(!parent.querySelector("etch-pick-on-move"), "the callback ran");
+  assert.ok(
+    selection.anchorNode === selected && selection.focusNode === selected,
+    "preserved newer selection",
+  );
+  assert.deepEqual([selection.anchorOffset, selection.focusOffset], [4, 1]);
+});
