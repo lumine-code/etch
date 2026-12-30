@@ -7,7 +7,7 @@ const groupSize = 1000;
 const pageCount = 20;
 const samples = 40;
 let etch, dom, root, rows, view, scenario, writerCount, selectionReads, originalSelection;
-let selected, first, clicked;
+let selected, anchorOffset, focusOffset, first, clicked;
 
 // A deterministic host with the same write/read boundary as the editor.
 // Flush one group at a time so timings exclude vsync and timer delays.
@@ -56,6 +56,7 @@ exports.cases = (library) => {
     "fresh descriptions",
     "switch",
     "counter",
+    "counter selected",
     "listener",
     "shared listener",
     "attributes",
@@ -86,7 +87,7 @@ function renderRow(id, phase) {
     return dom("div", { key: id }, dom("span", null, label), dom("b", null, "title"));
   if (scenario.startsWith("prefix")) return dom("section", null, (phase % 2 ? "new " : "") + label);
   if (scenario === "switch" && phase % 2) return dom("section", { key: id, textContent: label });
-  if (scenario === "counter") return dom("section", { key: id }, 1000 + phase + " ms");
+  if (scenario.startsWith("counter")) return dom("section", { key: id }, 1000 + phase + " ms");
   if (scenario === "attributes") {
     const index = phase % 2 ? id : String(id);
     return dom(
@@ -200,13 +201,20 @@ exports.prepare = async (library, name) => {
   assert.equal(root.clientHeight, 400);
   const selection = window.getSelection();
   selection.removeAllRanges();
-  if (name.includes("selected")) {
+  if (name === "counter selected") {
+    selected = view.element.children[50].firstChild;
+    anchorOffset = 7;
+    focusOffset = 4;
+  } else if (name.includes("selected")) {
     selected = rows[5].element.firstChild;
-    selection.setBaseAndExtent(selected, 4, selected, 0);
+    anchorOffset = 4;
+    focusOffset = 0;
   } else if (name === "switch" || name === "stream" || name.endsWith("slide")) {
     selected = (name === "stream" ? view.element : view.element.children[50]).firstChild;
-    selection.setBaseAndExtent(selected, 4, selected, 1);
+    anchorOffset = 4;
+    focusOffset = 1;
   }
+  if (selected) selection.setBaseAndExtent(selected, anchorOffset, selected, focusOffset);
   originalSelection = document.getSelection;
   document.getSelection = function () {
     selectionReads++;
@@ -247,8 +255,8 @@ exports.run = async () => {
         "selection endpoints changed",
       );
       const shift = rows && phase % 2 ? 4 : 0;
-      assert.equal(selection.anchorOffset, 4 + shift);
-      assert.equal(selection.focusOffset, (rows ? 0 : 1) + shift);
+      assert.equal(selection.anchorOffset, anchorOffset + shift);
+      assert.equal(selection.focusOffset, focusOffset + shift);
     }
   }
   times.sort((a, b) => a - b);
@@ -298,15 +306,22 @@ exports.verify = async () => {
   } else if (scenario === "stream") assert.equal(view.element.textContent, view.text);
   else if (scenario === "reorder")
     assert.equal(view.element.firstChild.firstChild.textContent, "row 0 0");
-  else if (scenario === "counter")
+  else if (scenario.startsWith("counter")) {
     assert.equal(view.element.firstChild.textContent, 1006 + samples + " ms");
-  else assert.equal(view.element.firstChild.textContent, "row 0");
+    const changes = new MutationObserver(() => {});
+    changes.observe(view.element, { characterData: true, subtree: true });
+    view.phase++;
+    etch.updateSync(view);
+    checks.textWrites = changes.takeRecords().length;
+    changes.disconnect();
+    assert.equal(view.element.lastChild.textContent, 1007 + samples + " ms");
+  } else assert.equal(view.element.firstChild.textContent, "row 0");
   const selection = window.getSelection();
   const keptSelection = selected
     ? selection.anchorNode === selected &&
       selection.focusNode === selected &&
-      selection.anchorOffset === 4 &&
-      selection.focusOffset === (rows ? 0 : 1)
+      selection.anchorOffset === anchorOffset &&
+      selection.focusOffset === focusOffset
     : null;
   selection.removeAllRanges();
   if (rows) for (const row of rows) etch.destroySync(row);

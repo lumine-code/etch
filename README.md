@@ -180,6 +180,10 @@ Use individual updates when a render depends on a previous member's DOM changes.
 
 `etch.updateAllSync(components[, replaceNode])` performs the two passes immediately and keeps separately scheduled updates intact. It reports synchronous failures after processing the group, with an `AggregateError` for multiple failures. Both methods accept `false` as the second argument to protect the root, just like individual updates.
 
+#### Updating text
+
+Etch edits existing text nodes so a selection can follow a label as a counter changes width. When two values around a label change together, Etch looks for a unique sample in the middle of the changed text and edits the two sides separately. A short or repeated sample can be ambiguous. For a label that must always stay selectable, keep it in its own text node.
+
 #### Replacing a view
 
 Etch builds a fresh replacement before retiring the old tree. For a list change it prepares the incoming siblings together, including when a viewport moves by a block of rows. If construction fails, Etch disposes the temporary components and keeps the outgoing rows mounted. A focused input in those rows keeps its selection. Constructors can therefore run while the old components still exist. Outer refs are published after the old refs are released.
@@ -485,7 +489,7 @@ The benchmark runs a local fixture in an isolated hidden window and writes `resu
 
 Most cases use 120 rows. The cached list cases move a 2000-row window by one row or by 24 rows. The cache tour moves through 20 pages of 120 rows and counts cached references to detached elements after the return trip. This count measures retained references, not bytes of memory. The stable group case schedules 1000 independent views whose render methods return cached trees, isolating scheduling costs. The streaming case appends text to a long report.
 
-Timings cover a synchronous update or a manually drained scheduler through a layout read. The report includes median, p95 and worst times in milliseconds, total layout and style recalculation counts, and selection checks. The attribute mutation count comes from a separate update. Compare `prefix scheduled` with `prefix grouped scheduled` for the same workload. These measurements exclude compositor presentation and real input latency.
+Timings cover a synchronous update or a manually drained scheduler through a layout read. The report includes median, p95 and worst times in milliseconds, total layout and style recalculation counts, and selection checks. Attribute mutations and counter text writes are counted in a separate update. Compare `counter` with `counter selected` to see the cost of keeping a reversed selection over the units in one row. Compare `prefix scheduled` with `prefix grouped scheduled` for the same workload. These measurements exclude compositor presentation and real input latency.
 
 ### Measuring memory retention
 

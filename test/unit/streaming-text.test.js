@@ -102,6 +102,38 @@ for (const [mode, build] of [
     assert.equal(probe.mock.callCount(), 0);
   });
 
+  test(mode + " preserves selected text between two changing counters", (t) => {
+    const label = "wynik 📜";
+    let tree = build("9 " + label + " 1");
+    const { parent, selection, observer } = mount(t, tree);
+    const node = parent.firstChild;
+    for (const forward of [false, true]) {
+      const start = node.data.indexOf(label);
+      const end = start + label.length;
+      selection.setBaseAndExtent(node, forward ? start : end, node, forward ? end : start);
+      for (const value of [
+        "10 " + label + " 2",
+        "101 " + label + " 35",
+        label,
+        "[" + label + "]",
+        "9 " + label + " 1",
+      ]) {
+        const next = build(value);
+        patch(tree, next);
+        assert.ok(node === parent.firstChild, "kept the text node");
+        assert.equal(node.data, value);
+        assert.equal(selection.toString(), label);
+        const offset = value.indexOf(label);
+        assert.deepEqual(
+          [selection.anchorOffset, selection.focusOffset],
+          forward ? [offset, offset + label.length] : [offset + label.length, offset],
+        );
+        assert.ok(observer.takeRecords().every((record) => record.type === "characterData"));
+        tree = next;
+      }
+    }
+  });
+
   test(
     mode + " reconciles externally edited text and skips a write when it already matches",
     (t) => {
@@ -118,6 +150,99 @@ for (const [mode, build] of [
     },
   );
 }
+
+function counters(value, ref) {
+  return dom(
+    "main",
+    null,
+    Array.from({ length: 120 }, (_, i) =>
+      dom("span", { key: i, ref: i === 60 ? ref : null }, value + " ms"),
+    ),
+  );
+}
+
+test("inserting after the unchanged label keeps the following suffix selected", (t) => {
+  const first = dom("p", null, "9 status ms");
+  const { parent, selection } = mount(t, first);
+  const node = parent.firstChild;
+  selection.setBaseAndExtent(node, node.length, node, node.length - 3);
+  patch(first, dom("p", null, "10 status 80 ms"));
+  assert.equal(node.data, "10 status 80 ms");
+  assert.equal(selection.toString(), " ms");
+  assert.deepEqual([selection.anchorOffset, selection.focusOffset], [15, 12]);
+});
+
+test("a list of counters spends extra writes only at the two selection endpoints", (t) => {
+  const first = counters(9);
+  const { parent, selection, observer } = mount(t, first);
+  selection.removeAllRanges();
+  const probe = t.mock.method(document, "getSelection", () => selection);
+  const second = counters(10);
+  patch(first, second);
+  assert.equal(observer.takeRecords().length, 120);
+  assert.equal(probe.mock.callCount(), 1);
+  const start = parent.children[40].firstChild;
+  const end = parent.children[90].firstChild;
+  selection.setBaseAndExtent(end, 5, start, 2);
+  patch(second, counters(234));
+  assert.equal(observer.takeRecords().length, 122);
+  assert.equal(probe.mock.callCount(), 2);
+  assert.ok(
+    selection.anchorNode === end && selection.focusNode === start,
+    "kept the reversed selection",
+  );
+  assert.deepEqual([selection.anchorOffset, selection.focusOffset], [6, 3]);
+});
+
+test("a callback can replace a live selection during a list update", (t) => {
+  const first = counters(9);
+  const { parent, selection } = mount(t, first);
+  const old = parent.children[5].firstChild;
+  const next = parent.children[90].firstChild;
+  selection.setBaseAndExtent(old, 4, old, 1);
+  patch(
+    first,
+    counters(100, (node) => {
+      if (node) selection.setBaseAndExtent(next, 4, next, 1);
+    }),
+    { refs: {} },
+  );
+  assert.ok(selection.anchorNode === next && selection.focusNode === next, "kept newer selection");
+  assert.deepEqual([selection.anchorOffset, selection.focusOffset], [6, 3]);
+  assert.equal(selection.toString(), " ms");
+});
+
+test("a nested list with changing refs cannot force a selection read per row", (t) => {
+  const build = (value) =>
+    dom(
+      "main",
+      null,
+      Array.from({ length: 4 }, () =>
+        dom(
+          "section",
+          null,
+          Array.from({ length: 40 }, () => dom("span", { ref() {} }, value + " ms")),
+        ),
+      ),
+    );
+  const before = build(1);
+  const { selection, parent } = mount(t, before);
+  selection.removeAllRanges();
+  const probe = t.mock.method(document, "getSelection", () => selection);
+  patch(before, build(2), { refs: {} });
+  assert.equal(probe.mock.callCount(), 1);
+  assert.equal(parent.lastChild.lastChild.textContent, "2 ms");
+});
+
+test("small independent controls never probe the selection for counter replacements", (t) => {
+  const build = (value) => dom("div", null, dom("i", null, "time"), dom("b", null, value + " ms"));
+  const first = build(4);
+  const { parent } = mount(t, first);
+  const probe = t.mock.method(document, "getSelection");
+  patch(first, build(25));
+  assert.equal(probe.mock.callCount(), 0);
+  assert.equal(parent.lastChild.textContent, "25 ms");
+});
 
 test("inserting a prefix in many rows probes an empty selection once", (t) => {
   const build = (prefix) =>
