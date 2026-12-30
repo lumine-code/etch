@@ -184,7 +184,9 @@ Use individual updates when a render depends on a previous member's DOM changes.
 
 Etch builds a fresh replacement before retiring the old tree. For a list change it prepares the incoming siblings together, including when a viewport moves by a block of rows. If construction fails, Etch disposes the temporary components and keeps the outgoing rows mounted. A focused input in those rows keeps its selection. Constructors can therefore run while the old components still exist. Outer refs are published after the old refs are released.
 
-This protection covers construction of fresh virtual nodes. If an incoming subtree contains an already mounted virtual node, Etch keeps the previous teardown order because that node holds the old instance's state. Earlier updates to retained siblings and side effects in application callbacks are not rolled back.
+This also works when a replacement includes cached virtual nodes. Etch prepares separate mount state for the branches still in use, so a failed constructor leaves their original elements, instances and listener bindings available for a retry. Earlier updates to retained siblings and side effects in application callbacks are not rolled back.
+
+When a row leaves a window, Etch releases its DOM and component references after a successful patch. Keep the virtual description in your cache and use the component's current refs to access live elements. Reentering the window creates a new mount. A row that stays in the window keeps the existing mount.
 
 ##### Update hooks
 
@@ -477,7 +479,7 @@ Remove-Item Env:CI -ErrorAction SilentlyContinue
 
 The benchmark runs a local fixture in an isolated hidden window and writes `results.json` in the output directory. Supply `--baseline <lib-directory>` to alternate two builds in baseline, candidate, candidate, baseline order. Use `--library <lib-directory>` to select an installed candidate. Both directories must contain trusted Etch code.
 
-Most cases use 120 rows. The cached list cases move a 2000-row window by one row or by 24 rows. The stable group case schedules 1000 independent views whose render methods return cached trees, isolating scheduling costs. The streaming case appends text to a long report.
+Most cases use 120 rows. The cached list cases move a 2000-row window by one row or by 24 rows. The cache tour moves through 20 pages of 120 rows and counts cached references to detached elements after the return trip. This count measures retained references, not bytes of memory. The stable group case schedules 1000 independent views whose render methods return cached trees, isolating scheduling costs. The streaming case appends text to a long report.
 
 Timings cover a synchronous update or a manually drained scheduler through a layout read. The report includes median, p95 and worst times in milliseconds, total layout and style recalculation counts, and selection checks. The attribute mutation count comes from a separate update. Compare `prefix scheduled` with `prefix grouped scheduled` for the same workload. These measurements exclude compositor presentation and real input latency.
 

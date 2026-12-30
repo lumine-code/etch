@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const count = 120;
 const block = 24;
 const groupSize = 1000;
+const pageCount = 20;
 const samples = 40;
 let etch, dom, root, rows, view, scenario, writerCount, selectionReads, originalSelection;
 let selected, first, clicked;
@@ -51,6 +52,7 @@ exports.cases = (library) => {
     "slide",
     "cached slide",
     "block slide",
+    "cache tour",
     "switch",
     "counter",
     "listener",
@@ -72,6 +74,11 @@ function clickRow(event) {
   clicked = [Number(event.currentTarget.dataset.index), this.phase];
 }
 
+function pageStart(phase) {
+  const step = phase % (2 * (pageCount - 1));
+  return count * Math.min(step, 2 * (pageCount - 1) - step);
+}
+
 function renderRow(id, phase) {
   const label = "row " + id;
   if (scenario.startsWith("prefix")) return dom("section", null, (phase % 2 ? "new " : "") + label);
@@ -89,7 +96,7 @@ function renderRow(id, phase) {
       label,
     );
   }
-  if (scenario === "shared listener")
+  if (scenario === "shared listener" || scenario === "cache tour")
     return dom("section", { key: id, dataset: { index: id }, onClick: clickRow }, label);
   if (scenario === "listener")
     return dom(
@@ -158,14 +165,15 @@ exports.prepare = async (library, name) => {
   } else {
     view = {
       phase: 0,
-      cache:
-        name === "cached slide" || name === "block slide"
-          ? Array.from({ length: 2000 + block }, (_, id) => renderRow(id, 0))
-          : null,
+      cache: null,
       text: "streamed output\n".repeat(1500),
       update() {},
       render() {
         if (name === "stream") return dom("pre", null, this.text);
+        if (name === "cache tour") {
+          const first = pageStart(this.phase);
+          return dom("article", null, this.cache.slice(first, first + count));
+        }
         if (this.cache) {
           const first = (this.phase % 2) * (name === "block slide" ? block : 1);
           return dom("article", null, this.cache.slice(first, first + 2000));
@@ -179,6 +187,10 @@ exports.prepare = async (library, name) => {
         );
       },
     };
+    if (name === "cache tour" || name === "cached slide" || name === "block slide") {
+      const length = name === "cache tour" ? pageCount * count : 2000 + block;
+      view.cache = Array.from({ length }, (_, id) => renderRow(id, 0));
+    }
     etch.initialize(view);
     root.appendChild(view.element);
   }
@@ -216,6 +228,10 @@ exports.run = async () => {
       );
     if (scenario === "reorder")
       assert.equal(view.element.firstChild.firstChild.textContent, "row 0 " + (phase % 2));
+    if (scenario === "cache tour") {
+      assert.equal(view.element.firstChild.textContent, "row " + pageStart(phase));
+      assert.equal(view.element.lastChild.textContent, "row " + (pageStart(phase) + count - 1));
+    }
     if (scenario.endsWith("slide"))
       assert.equal(
         view.element.firstChild.textContent,
@@ -255,6 +271,13 @@ exports.verify = async () => {
     checks.bindings = new Set(
       view.virtualNode.children.map((row) => row.boundListeners.click),
     ).size;
+  } else if (scenario === "cache tour") {
+    const mounted = view.cache.filter((row) => row.domNode);
+    checks.cachedRows = view.cache.length;
+    checks.detachedRows = mounted.filter((row) => !row.domNode.isConnected).length;
+    assert.equal(mounted.length - checks.detachedRows, count);
+    view.element.firstChild.click();
+    assert.deepEqual(clicked, [pageStart(view.phase), view.phase]);
   } else if (scenario === "attributes") {
     checks.attributeWrites = 0;
     const changes = new MutationObserver((records) => {
