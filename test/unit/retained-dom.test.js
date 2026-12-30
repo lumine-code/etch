@@ -440,3 +440,54 @@ test("a move callback inside raw markup can select the next row and remove itsel
   );
   assert.deepEqual([selection.anchorOffset, selection.focusOffset], [4, 1]);
 });
+
+test("one-row slides update retained content and keep the correct anchors on reversal", (t) => {
+  const build = (start, version) =>
+    $(
+      "main",
+      null,
+      $("header", { key: "head" }, "H"),
+      Array.from({ length: 6 }, (_, i) =>
+        $("span", { key: i + start }, String(i + start) + "-" + version),
+      ),
+      $("footer", { key: "foot" }, "F"),
+    );
+  let tree = build(0, 0);
+  const parent = mount(t, tree);
+  const observer = observe(t, parent);
+  const pinned = parent.children[4];
+  for (const [start, v] of [
+    [1, 1],
+    [0, 2],
+    [1, 3],
+    [2, 4],
+    [1, 5],
+    [0, 6],
+  ]) {
+    const next = build(start, v);
+    patch(tree, next);
+    const changes = observer.takeRecords().filter((r) => r.type === "childList");
+    assert.equal(changes.length, 2);
+    assert.ok(parent.children[4 - start] === pinned, "retained the same row");
+    assert.equal(pinned.textContent, "3-" + v);
+    assert.equal(parent.children[1].textContent, start + "-" + v);
+    assert.equal(parent.children[6].textContent, start + 5 + "-" + v);
+    assert.equal(parent.lastChild.localName, "footer");
+    tree = next;
+  }
+});
+
+test("a rotation or a middle edit cannot consume a row as a sliding window edge", (t) => {
+  const tree = rows("abcdef");
+  const parent = mount(t, tree);
+  const [a, b, c, d, e, f] = parent.children;
+  const rotation = rows("bcdefa");
+  patch(tree, rotation);
+  assert.ok(parent.lastChild === a, "moved the rotated edge instead of replacing it");
+  patch(rotation, rows("cedfab"));
+  const expected = [c, e, d, f, a, b];
+  assert.ok(
+    expected.every((node, i) => parent.children[i] === node),
+    "retained every row after an interior swap",
+  );
+});
