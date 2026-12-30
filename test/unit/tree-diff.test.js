@@ -37,6 +37,28 @@ function* permutations(ids) {
     for (const tail of permutations(ids.filter((other) => other !== id))) yield [id, ...tail];
 }
 
+test("a refreshed label releases only the replaced text descriptions", (t) => {
+  const cached = $("span", null, "pinned").children[0];
+  const row = (version) => $("section", null, String(version), cached, $("b", null, version));
+  let item = row(0);
+  const { root, set } = list(t, [item]);
+  const text = root.firstChild.childNodes[1];
+  const selection = window.getSelection();
+  selection.setBaseAndExtent(text, 6, text, 0);
+  for (let i = 1; i <= 8; i++) {
+    const next = row(i);
+    set([next]);
+    assert.ok(
+      !item.children[0].domNode && !item.children[2].children[0].domNode,
+      "released superseded text",
+    );
+    assert.ok(cached.domNode === text && text.isConnected, "retained the shared text");
+    assert.equal(selection.toString(), "pinned");
+    assert.equal(root.textContent, i + "pinned" + i);
+    item = next;
+  }
+});
+
 // Small independent oracle. Enumerate every set of rows we could leave
 // in place instead of relying on the production matching algorithm.
 function minimumMoves(before, after) {
