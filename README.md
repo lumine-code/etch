@@ -163,6 +163,25 @@ There is also a synchronous variant, `etch.updateSync`, which performs the DOM u
 
 When a parent and a child both have an update pending in the same frame, a call to `etch.update(child)` during the parent's patch can satisfy the child's pending request. If the child already rendered, it may need to render again with the new props. In either order, the scheduled `readAfterUpdate` hook runs once against the final DOM. Both callers wait for the frame and receive any error from that shared read.
 
+#### Updating independent components together
+
+Use `etch.updateAll(components[, replaceNode])` for a collection of independently mounted views, such as a set of status rows. Change their models first. Each view must belong to the same copy of Etch. The method takes an iterable, visits distinct components in first-seen order and returns a promise.
+
+```js
+for (const row of visibleRows) row.status = statuses.get(row.id);
+await etch.updateAll(visibleRows);
+```
+
+Etch schedules one write for the new requests. It first calls each member's `render()`, then applies the prepared trees. This lets several rows share a check for an empty document selection. Each view still owns its element, references and hooks. A write hook, ref callback or component update can change the selection, so Etch checks again after such callbacks.
+
+Use individual updates when a render depends on a previous member's DOM changes. For a parent that already updates its children, updating the parent alone is usually enough. Calling `updateAll` leaves previously queued requests in their original positions and waits for them too. A failed member rejects the group promise while healthy peers continue. A component destroyed or remounted before its turn skips the obsolete work.
+
+`etch.updateAllSync(components[, replaceNode])` performs the two passes immediately and keeps separately scheduled updates intact. It reports synchronous failures after processing the group, with an `AggregateError` for multiple failures. Both methods accept `false` as the second argument to protect the root, just like individual updates.
+
+#### Replacing a view
+
+For a fresh replacement of a root or a single unmatched child, Etch builds the replacement before retiring the old tree. If construction fails, the old element stays mounted and a focused input keeps its selection. The new constructor can therefore run while the old component still exists. Outer refs are published after the old refs are released. Reusing an already mounted virtual node requires the previous teardown order because the node holds the old instance's state. A multi-child diff and side effects in application callbacks are not rolled back.
+
 ##### Update hooks
 
 If you need to perform imperative DOM interactions in addition to the declarative updates provided by Etch, you can integrate your imperative code via update hooks on the component. To ensure good performance, it's important that you segregate DOM reads and writes in the appropriate hook.
@@ -364,6 +383,8 @@ const b = <div attributes={{ class: "foo" }} />;
 
 This can be useful for custom attributes that don't map to DOM node properties. The `dataset` and `style` properties may likewise be assigned nested objects, which are diffed key by key.
 
+A style object can include CSS custom properties such as `{ "--row-height": "24px" }`. Dropping that object clears the properties it supplied and keeps unrelated inline styles installed by the host. A style string owns the whole inline declaration.
+
 ### Organizing component state
 
 To keep the API surface area minimal, Etch is deliberately focused only on updating the DOM, leaving management of component state to component authors.
@@ -438,5 +459,18 @@ Read comments in the [scheduler assignment][scheduler-assignment] and [default s
 [default-scheduler]: https://github.com/lumine-code/etch/blob/master/lib/default-scheduler.js
 
 ## Contributing
+
+### Measuring renderer performance
+
+Run `node bench/patch-bench.js` for the jsdom microbenchmark. To measure layout in Chromium, run the renderer benchmark with an existing Electron executable. From the Lumine workspace root in PowerShell, choose a new output directory for each run.
+
+```powershell
+Remove-Item Env:CI -ErrorAction SilentlyContinue
+& .\lumine\node_modules\electron\dist\electron.exe .\etch\bench\electron-bench.js --out .dev\etch-renderer-01 | Out-Host
+```
+
+The benchmark runs a local fixture in an isolated hidden window and writes `results.json` in the output directory. Supply `--baseline <lib-directory>` to alternate two builds in baseline, candidate, candidate, baseline order. Use `--library <lib-directory>` to select an installed candidate. Both directories must contain trusted Etch code.
+
+The cases use 120 rows, a cached window of 2000 rows or a streaming text sample. Timings cover a synchronous update or a manually drained scheduler through a layout read. The report includes median, p95 and worst times in milliseconds, total layout and style recalculation counts, and selection checks. The attribute mutation count comes from a separate update. Compare `prefix scheduled` with `prefix grouped scheduled` for the same workload. These measurements exclude compositor presentation and real input latency.
 
 Got ideas to make this package better, found a bug, or want to help add new features? Just drop your thoughts on GitHub. Any feedback is welcome!
