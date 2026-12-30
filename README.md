@@ -161,6 +161,8 @@ console.log(component.element.outerHTML); // ==> <div>Salutations World!</div>
 
 There is also a synchronous variant, `etch.updateSync`, which performs the DOM update immediately. It doesn't skip redundant updates or batch together with other component updates, so you shouldn't really use it unless you have a clear reason.
 
+When a parent and a child both have an update pending in the same frame, a call to `etch.update(child)` during the parent's patch can satisfy the child's pending request. If the child already rendered, it may need to render again with the new props. In either order, the scheduled `readAfterUpdate` hook runs once against the final DOM. Both callers wait for the frame and receive any error from that shared read.
+
 ##### Update hooks
 
 If you need to perform imperative DOM interactions in addition to the declarative updates provided by Etch, you can integrate your imperative code via update hooks on the component. To ensure good performance, it's important that you segregate DOM reads and writes in the appropriate hook.
