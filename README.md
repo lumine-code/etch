@@ -327,6 +327,8 @@ Etch reuses children with matching tags and keys. When a list slides by one row,
 
 If you reuse the exact same virtual node objects, Etch also recognizes them when they change position among unkeyed siblings. Use each object in only one position at a time. When your render creates fresh objects, keep using stable keys to identify the items.
 
+Keys are local to a parent. Moving a cached description to another parent can create a new DOM element or component instance. Etch releases the old callback ref before publishing the new target. For a focused control that needs to keep its DOM identity, reorder it within the same parent.
+
 ### References
 
 Etch interprets any `ref` property on a virtual DOM element as an instruction to wire a reference to the underlying DOM element or child component. String references are collected in a `refs` object that Etch assigns on your component; function references are called with the DOM element or component instance (and with `null` when the node is removed).
