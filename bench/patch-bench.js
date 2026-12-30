@@ -62,3 +62,25 @@ measure("patch identical trees", 200, () => {
     current = next;
   }
 });
+
+// Keep the initial render outside the measurement. Each update drops a
+// row and adds one at the other end, alternating scroll direction.
+function windowAt(start) {
+  const rows = [];
+  for (let i = start; i < start + ROWS; i++) {
+    rows.push(dom("div", { key: i }, dom("span", null, "row " + i)));
+  }
+  return dom("div", null, rows);
+}
+
+let start = 0;
+let current = windowAt(start);
+const list = render(current);
+document.body.appendChild(list);
+measure("slide connected keyed list", 500, () => {
+  start = 1 - start;
+  const next = windowAt(start);
+  patch(current, next);
+  current = next;
+});
+list.remove();

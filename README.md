@@ -292,9 +292,9 @@ This feature makes it easy to mix components written in different versions of Et
 
 ### Keys
 
-To keep DOM update times linear in the size of the virtual tree, Etch applies a very simple strategy when updating lists of elements. By default, if a child at a given location has the same tag name in both the previous and current virtual DOM tree, Etch proceeds to apply updates for the entire subtree.
+Give each sibling a stable, unique `key` when its position can change. For example, use the item's ID as the key in a scrolling list. A row index that changes as you scroll can associate a focused input with a different item.
 
-If your virtual DOM contains a list into which you are inserting and removing elements frequently, you can associate each element in the list with a unique `key` property to identify it. This improves performance by allowing Etch to determine whether a given element tree should be _inserted_ as a new DOM node, or whether it corresponds to a node that already exists that needs to be _updated_.
+Etch reuses children with matching tags and keys. When a list slides by one row, only the departing and arriving rows need structural DOM changes. Matching runs in linear time when retained rows stay in order. For a reorder, Etch finds the longest increasing subsequence of old positions in O(n log n) time and leaves those rows in place. In Electron, it uses atomic moves for the remaining rows to preserve focus.
 
 ### References
 
